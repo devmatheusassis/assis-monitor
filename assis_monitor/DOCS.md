@@ -29,6 +29,8 @@ Lightweight server monitor for Home Assistant.
 | **With care** | Big change, or one that may need adjustments. Read the warnings first |
 | **Wait** | Test version, or a monthly version released less than 3 days ago |
 
+The list follows the recommended order: Supervisor, apps, custom integrations, Home Assistant and, last, the system. Updates worth doing now come first, and those better left for later go last, with the reason.
+
 The advice compares the published release notes with the errors on your server. It helps you decide but doesn’t guarantee the result.
 
 ## Alerts and limits

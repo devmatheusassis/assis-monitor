@@ -1,3 +1,7 @@
+## 1.2.0
+- Updates now say whether to update now or later, and why, in the recommended order. They also say what to do first, such as a backup.
+- Em português: as atualizações dizem se vale a pena agora ou depois, em uma ordem recomendada, e o que fazer antes de começar.
+
 ## 1.1.0
 - Every problem now has a cause and what to do. The knowledge base grew from 23 to 50 kinds of error, and unknown errors get advice based on their source, how often they happen and pending updates.
 - Repairs and integration failures show Home Assistant’s own text, in your language.

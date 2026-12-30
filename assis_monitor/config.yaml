@@ -1,5 +1,5 @@
 name: Assis Monitor
-version: "1.1.0"
+version: "1.2.0"
 slug: assis_monitor
 description: Lightweight server monitor that explains problems, causes and what to do
 url: https://github.com/devmatheusassis/assis-monitor

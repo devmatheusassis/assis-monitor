@@ -441,7 +441,7 @@ def findings(app):
     rest = [u for u in ups if u["verdict"] in ("ok", "care") and not u["skipped"]]
     if rest:
         from atualizacoes import summary
-        add("ups", 1, "updates", L(f"{len(rest)} {'atualização disponível' if len(rest) == 1 else 'atualizações disponíveis'}", f"{len(rest)} {'update' if len(rest) == 1 else 'updates'} available"), summary(rest) + ".", L("Nenhuma é urgente. Comece pelas marcadas como tranquilas.", "None is urgent. Start with the ones marked as safe."), [GO("updates", "Ver atualizações", "View updates")])
+        add("ups", 1, "updates", L(f"{len(rest)} {'atualização disponível' if len(rest) == 1 else 'atualizações disponíveis'}", f"{len(rest)} {'update' if len(rest) == 1 else 'updates'} available"), summary(rest) + ".", L("Nenhuma é urgente. Siga a ordem recomendada em Atualizações.", "None is urgent. Follow the recommended order in Updates."), [GO("updates", "Ver atualizações", "View updates")])
     deep = st.get("deep") or {}
     nodog = [a for a in addons if a.get("state") == "started" and deep.get(a["slug"], {}).get("watchdog") is False and deep[a["slug"]].get("boot") == "auto"]
     if nodog:

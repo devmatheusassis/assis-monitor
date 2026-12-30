@@ -165,6 +165,55 @@ def review(u, notes, errors, published=None):
     return {"verdict": verdict, "why": why, "jump": j, "fixes": len(fixes), "fix_lines": fixes[:60], "security": sec[:10], "breaking": brk[:20], "solves": sol, "read": bool(ls), "published": published}
 
 
+# Supervisor primeiro, porque instala as outras; personalizadas antes do Core, para já serem compatíveis; o sistema por último, porque reinicia tudo
+STEP = {"supervisor": 0, "addon": 1, "custom": 2, "core": 3, "os": 4}
+
+
+def plan(items):
+    """Quando fazer cada uma (agora, pode, depois), por quê, e em que ordem."""
+    core = next((u for u in items if u["kind"] == "core" and not u["skipped"]), None)
+    for u in items:
+        v, fresh = u["verdict"], u["published"] and time.time() - u["published"] < 3 * 86400
+        u["when"] = {"now": "now", "ok": "can"}.get(v, "later")
+        if u["skipped"]:
+            u["when"], u["timing"] = "later", L("Você escolheu pular esta versão. Só atualize se mudar de ideia.", "You chose to skip this version. Only update if you change your mind.")
+        elif v == "now":
+            u["timing"] = L("Vale a pena agora.", "Worth doing now.") + " " + u["why"] + (L(" Leia antes os avisos de mudança.", " Read the change warnings first.") if u["breaking"] else "")
+        elif v == "ok" and u["kind"] == "custom" and core and core["verdict"] == "now":
+            u["when"], u["timing"] = "now", L("Vale a pena agora, junto com o Home Assistant: o mesmo reinício serve para os dois.", "Worth doing now, along with Home Assistant: one restart covers both.")
+        elif v == "ok":
+            u["timing"] = L("Pode ser agora ou depois: o risco é baixo e não há urgência.", "Now or later: the risk is low and there is no rush.")
+        elif v == "wait" and beta(u["latest"]):
+            u["timing"] = L("Melhor depois: espere a versão final.", "Better later: wait for the final version.")
+        elif v == "wait":
+            d = time.localtime(u["published"] + 3 * 86400)
+            u["timing"] = L(f"Melhor depois de {d.tm_mday:02}/{d.tm_mon:02}, quando as primeiras correções já devem ter saído.", f"Better after {d.tm_year}-{d.tm_mon:02}-{d.tm_mday:02}, when the first fixes should be out.")
+        else:
+            u["timing"] = L("Melhor depois, em um dia com tempo para ler os avisos, testar e voltar atrás se precisar.", "Better later, on a day with time to read the warnings, test and roll back if needed.") + (L(" A versão tem menos de 3 dias, mais um motivo para esperar.", " The version is less than 3 days old, one more reason to wait.") if fresh else "")
+        u["place"] = {"supervisor": L("Vem antes das outras, porque é ele que instala as demais.", "Goes before the others, because it installs the rest."), "addon": L("Os apps são independentes: só o próprio app reinicia.", "Apps are independent: only the app itself restarts."),
+                      "custom": L("Vem antes do Home Assistant, para já estar compatível quando ele mudar.", "Goes before Home Assistant, so it’s already compatible when it changes."), "core": L("Vem depois dos apps e das integrações personalizadas. O Home Assistant reinicia.", "Goes after the apps and custom integrations. Home Assistant restarts."),
+                      "os": L("Fica por último, porque reinicia o servidor inteiro.", "Goes last, because it restarts the whole server.")}[u["kind"]]
+    rank = {"now": 0, "can": 1, "later": 2}
+    items.sort(key=lambda u: (bool(u["skipped"]), rank[u["when"]], STEP[u["kind"]], u["name"].lower()))
+    for i, u in enumerate(items, 1):
+        u["order"] = None if u["skipped"] else i
+    return items
+
+
+def before(app):
+    """O que resolver antes de começar a atualizar."""
+    st, out, row = app["state"], [], app["live"] or {}
+    b = st.get("backup")
+    last = max((x["at"] for x in b["items"] if x["complete"]), default=None) if b else None
+    if b and (not last or time.time() - last > 86400):
+        out.append({"id": "backup", "t": L("Faça um backup completo: o último tem mais de 24 horas.", "Make a full backup: the last one is over 24 hours old.") if last else L("Faça um backup completo: não há nenhum.", "Make a full backup: there is none.")})
+    if (row.get("disk") or 0) >= 90:
+        out.append({"id": "disk", "t": L("Libere espaço no disco: uma atualização pode falhar com ele quase cheio.", "Free up disk space: an update can fail when it’s almost full.")})
+    if "cpu" in app["watch"].open or "temp" in app["watch"].open:
+        out.append({"id": "busy", "t": L("Espere o pico de agora passar: atualizar usa bastante processador.", "Wait for the current spike to pass: updating uses a lot of CPU.")})
+    return out
+
+
 class Updates:
     def __init__(self, app):
         self.app, self.items, self.at, self.installing = app, None, 0, {}
@@ -276,9 +325,7 @@ class Updates:
             if full == u["id"]:
                 u2["notes"] = [{"t": show(x["t"]), "h": tr(x["h"]), "o": brief(x["t"])} for x in n["lines"]] if n else []
             out.append(u2)
-        rank = {"now": 0, "ok": 1, "care": 2, "wait": 3}
-        kind = {"os": 0, "core": 1, "supervisor": 0, "addon": 2, "custom": 3}
-        return sorted(out, key=lambda x: (rank[x["verdict"]], kind[x["kind"]], x["name"].lower()))
+        return plan(out)
 
     async def install(self, u, user):
         """Instala pela própria ação do Home Assistant, com backup quando ela oferece."""

@@ -15,7 +15,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 import analise
 import idioma
-from atualizacoes import Updates, time_of
+from atualizacoes import Updates, before, time_of
 from banco import DEFAULTS, Store
 from casa import Fail, House
 from coleta import Host
@@ -502,7 +502,7 @@ async def updates_(app, d, q):
         await spawn(app, "updates", updates(app))
     app["ups"] = await asyncio.to_thread(u.view)
     cur = {k: {"version": (app["state"].get(k) or {}).get("version"), "latest": (app["state"].get(k) or {}).get("version_latest")} for k in ("core", "os", "supervisor")}
-    return {"items": app["ups"], "at": u.at, "current": cur, "total": len(u.items or []), "online": app["store"].settings["online"]}
+    return {"items": app["ups"], "before": before(app), "at": u.at, "current": cur, "total": len(u.items or []), "online": app["store"].settings["online"]}
 
 
 @api("notes")

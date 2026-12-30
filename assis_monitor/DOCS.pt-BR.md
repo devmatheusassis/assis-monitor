@@ -28,6 +28,8 @@ Monitor leve do servidor do Home Assistant.
 | **Com cuidado** | Mudança grande, ou que pode exigir ajustes. Leia os avisos antes |
 | **Espere** | Versão de teste, ou versão mensal com menos de 3 dias |
 
+A lista vem na ordem recomendada: Supervisor, apps, integrações personalizadas, Home Assistant e, por último, o sistema. As que valem a pena agora aparecem antes, e as que é melhor deixar para depois ficam no fim, com o motivo.
+
 O parecer compara as novidades publicadas com os erros do seu servidor. Ele ajuda a decidir, mas não garante o resultado.
 
 ## Textos em português

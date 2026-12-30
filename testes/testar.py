@@ -111,6 +111,11 @@ async def main():
             u = {x["name"]: x for x in (await api("updates"))["items"]}
             ok({n: x["verdict"] for n, x in u.items()} == {"Home Assistant Core": "now", "Heat Pump": "now", "Solar Card": "ok", "Frigate": "care"}, "pareceres")
             ok(u["Home Assistant Core"]["fixes"] >= 2 and u["Heat Pump"]["security"] and u["Frigate"]["breaking"], "leitura das novidades")
+            lista = (await api("updates"))["items"]
+            ok([(x["name"], x["when"]) for x in lista] == [("Heat Pump", "now"), ("Solar Card", "now"), ("Home Assistant Core", "now"), ("Frigate", "later")] and [x["order"] for x in lista] == [1, 2, 3, 4], f"agora ou depois, em ordem {[(x['name'], x['when']) for x in lista]}")
+            base = {"skipped": None, "published": None, "breaking": [], "why": "x", "latest": "2.0"}
+            pl = at.plan([{**base, "name": n, "kind": k, "verdict": v, **m} for n, k, v, m in (("so", "os", "ok", {}), ("core", "core", "ok", {}), ("card", "custom", "ok", {}), ("sup", "supervisor", "ok", {}), ("pulada", "addon", "now", {"skipped": "2.0"}), ("mensal", "core", "wait", {"published": time.time() - 3600}), ("beta", "addon", "wait", {"latest": "2.0b1"}), ("app", "addon", "ok", {}))])
+            ok([x["name"] for x in pl] == ["sup", "app", "card", "core", "so", "beta", "mensal", "pulada"] and pl[-1]["order"] is None and all(x["timing"] and x["place"] for x in pl), f"ordem recomendada {[x['name'] for x in pl]}")
             n = await api("notes", id="update.home_assistant_core_update")
             txt = " ".join(x["o"] for x in n["notes"])
             ok("ONVIF" in txt and "old thing" not in txt and "Beta only" not in txt and "https://" not in txt, "só as versões do intervalo")
