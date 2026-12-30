@@ -63,7 +63,7 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
     await p.fill('input[type=search]', 'usb'); await p.waitForFunction(() => document.querySelectorAll('.todo').length == 1); ok(true, 'filtro'); await p.fill('input[type=search]', '');
     await p.click('[data-a=tab][data-i=events]'); await p.selectOption('[data-span]', 'week'); await p.waitForFunction(() => document.querySelectorAll('.todo').length >= 3); await todas('.todo:not(.open)>button'); await confere('picos e quedas'); await foto('picos');
     await p.click('.top [data-a=more]'); await confere('menu'); await p.keyboard.press('Escape');
-    await p.click('[data-a=report]'); await p.waitForSelector('#toast.on'); ok(/Assis Monitor/.test(await p.evaluate(() => navigator.clipboard.readText())), 'relatório');
+    await p.click('[data-a=report]'); await p.waitForSelector(`#toast.on >> text=${T('Relatório copiado', 'Report copied')}`); ok(/Assis Monitor/.test(await p.evaluate(() => navigator.clipboard.readText())), 'relatório');
     await p.click('[data-a=tab][data-i=errors]'); await p.locator('.todo:has-text("tuya")').locator('[data-a=goto]').first().click(); await p.waitForSelector('.todo.open >> text=Tuya'); ok(true, 'do erro para a atualização');
 
     // atualizações
