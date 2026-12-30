@@ -74,6 +74,27 @@ async def main():
             ok(f["id"] not in [x["id"] for x in o["items"]] and [x["id"] for x in o["hidden"]] == [f["id"]], "ocultar")
             await api("action", do="hide", id=f["id"], on=False)
 
+            # reler ao abrir e pelo botão
+            velho = {n: 1000 for n in mod.FRESH}
+            app["done"].update(velho)
+            ok((await api("sync", page="home", look=True))["at"] == 1000, "hora real da leitura, sem reler")
+            r = await api("sync", page="home")
+            ok(time.time() - r["at"] < 5 and not r["late"] and app["done"]["backups"] == 1000, "abrir relê o que a tela mostra")
+            v = dict(app["done"])
+            await api("sync", page="home")
+            ok(app["done"] == v, "dado recente não é relido")
+            for tela in mod.NEED:
+                app["done"].update(velho)
+                ok(time.time() - (await api("sync", page=tela, now=True))["at"] < 10, f"botão relê {tela}")
+            app["done"]["pulse"] = 1000
+            E["core"] = False
+            r = await api("sync", page="home", now=True)
+            ok(time.time() - r["at"] < 10, "Home Assistant fora do ar também é leitura")
+            E["core"] = True
+            await mod.pulse(app)
+            await api("sync", 400, page="x")
+            await ate(lambda: not app["tasks"], "tarefas do botão terminam")
+
             # histórico
             for span in (3600, 86400, 604800, 31536000):
                 h = await api("history", span=span)

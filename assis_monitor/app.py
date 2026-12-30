@@ -172,13 +172,16 @@ async def investigate(app, e):
 
 # ---------- informações do Supervisor e do Home Assistant ----------
 async def info(app):
-    st, h = app["state"], app["house"]
+    st, h, lost = app["state"], app["house"], 0
     for k, path in (("addons", "/addons"), ("host", "/host/info"), ("os", "/os/info"), ("core", "/core/info"), ("supervisor", "/supervisor/info"), ("resolution", "/resolution/info"), ("network", "/network/info")):
         try:
             d = await h.get(path)
             st[k] = [{x: a.get(x) for x in ("slug", "name", "state", "version", "version_latest", "update_available", "icon", "description", "url")} for a in d.get("addons") or []] if k == "addons" else d
         except Fail as e:
             log.debug("%s: %s", path, e)
+            lost += 1
+    if lost == 7:
+        raise Fail(L("O Supervisor não respondeu.", "The Supervisor didn’t respond."), 502)
     net = (st.get("network") or {}).get("host_internet")
     if net is not None:
         down(app, "net", not net)
@@ -235,6 +238,8 @@ async def house(app):
         st["entries"] = [{k: e.get(k) for k in ("entry_id", "domain", "title", "state", "reason", "disabled_by", "error_reason_translation_key", "error_reason_translation_domain", "error_reason_translation_placeholders")} for e in entries]
     if isinstance(rec, dict):
         st["recorder"] = rec
+    if not isinstance(logs, list):
+        raise Fail(L("O Home Assistant não respondeu.", "Home Assistant didn’t respond."), 502)
     tr = app["translator"]
     await tr.official({"issues": {r["domain"] for r in analise.repairs(st)}, "exceptions": {e.get("error_reason_translation_domain") or e["domain"] for e in analise.broken(st) if e.get("error_reason_translation_key")}})
     if tr.mode() == "all":
@@ -245,7 +250,7 @@ async def house(app):
 async def backups(app):
     data, conf = await app["house"].ws({"type": "backup/info"}, {"type": "backup/config/info"}, timeout=90)
     if not isinstance(data, dict):
-        return
+        raise Fail(L("O Home Assistant não informou os backups.", "Home Assistant didn’t report the backups."), 502)
     conf = (conf.get("config") or {}) if isinstance(conf, dict) else {}
     items = []
     for b in data.get("backups") or []:
@@ -366,6 +371,7 @@ def spawn(app, name, coro):
     async def go():
         try:
             await coro
+            app["done"][name] = time.time()
         except Fail as e:
             log.info("%s: %s", name, e)
         except Exception:
@@ -453,6 +459,34 @@ async def overview(app, d, q):
     return {"verdict": analise.verdict(items), "items": items, "hidden": hid, "live": app["live"], "limits": analise.limits(app), "trail": app["trail"], "cpu": names("cpu", 5), "mem": names("mem", 5), "apps_at": app["apps"]["at"],
             "latency": app["latency"], "day": app["day"], "uptime": now - app["host"].btime if app["host"].btime else None, "backup": {"last": last, "next": b.get("next")}, "updates": len(app["ups"] or []) if app["ups"] is not None else None,
             "ready": bool(app["live"]) and "addons" in st, "errors": len([e for e in s.errors(now - 86400) if e["level"] >= 3])}
+
+
+# o que cada tela mostra: sem isto recente, a hora no topo não avança
+NEED = {"home": ("info", "pulse", "house"), "perf": ("pulse",), "problems": ("info", "house", "logs"), "updates": ("info", "updates"), "backups": ("backups",), "apps": ("info", "pulse"), "system": ("info", "house"), "logs": ()}
+FRESH = {"info": 60, "pulse": 60, "house": 60, "logs": 300, "backups": 600, "updates": 600}
+
+
+@api("sync")
+async def sync(app, d, q):
+    """Relê o que a tela mostra. now: a pessoa pediu; look: só diz de quando são os dados."""
+    names, start, force = NEED.get(d.get("page")), time.time(), bool(d.get("now"))
+    if names is None:
+        raise Fail(L("Pedido inválido.", "Invalid request."))
+    jobs = {"info": info, "pulse": pulse, "house": house, "logs": read_logs, "backups": backups, "updates": updates}
+    todo = [] if d.get("look") else [n for n in names + (("logs", "backups", "updates") if force and d["page"] == "home" else ()) if start - app["done"].get(n, 0) > (3 if force else FRESH[n])]
+    if force and d["page"] == "updates":
+        await asyncio.gather(app["house"].call("POST", "/store/reload", timeout=60), return_exceptions=True)
+    if "info" in todo:   # a lista de apps vem antes de medir e de ler os registros
+        await asyncio.wait([spawn(app, "info", info(app))], timeout=30)
+    rest = {n: spawn(app, n, jobs[n](app)) for n in todo if n != "info"}
+    wait = [t for n, t in rest.items() if n in names or n != "updates"]   # as atualizações dependem do GitHub: a visão geral não espera por elas
+    if wait:
+        await asyncio.wait(wait, timeout=50)
+    at = [app["done"].get(n, 0) for n in names]
+    live = (app["live"] or {}).get("at") or 0
+    if names and time.time() - live > 25:
+        at.append(live)
+    return {"at": min(at, default=time.time()), "late": [n for n in todo if n in names and app["done"].get(n, 0) < start]}
 
 
 @api("history")
@@ -862,7 +896,7 @@ def make():
     app = web.Application(middlewares=[guard], client_max_size=200_000)
     app["store"], app["host"], app["watch"], app["updates"] = Store(DATA), Host(str(DATA)), analise.Watch(), Updates(app)
     app["translator"], app["tradutor"] = Translator(app), os.environ.get("AM_TRADUTOR", "https://translate.googleapis.com")
-    app.update(state={}, live=None, trail=[], minute={"t": 0, "rows": []}, apps={"at": 0, "rows": {}}, counters={}, restarted={}, said={}, down={}, chatty={}, tasks={}, running={}, ups=None, latency=None, viewed=-1e9, tick=None, born=time.time(), cache=(0, [], []),
+    app.update(done={}, state={}, live=None, trail=[], minute={"t": 0, "rows": []}, apps={"at": 0, "rows": {}}, counters={}, restarted={}, said={}, down={}, chatty={}, tasks={}, running={}, ups=None, latency=None, viewed=-1e9, tick=None, born=time.time(), cache=(0, [], []),
                self="", growing=[], heat=None, full_in=None, top_day=[], measuring=asyncio.Lock(), pause=float(os.environ.get("AM_PAUSE", 5)), rush=float(os.environ.get("AM_RUSH", 1)), github=os.environ.get("AM_GITHUB", "https://api.github.com"))
     idioma.use(app["store"].settings["lang"])
     app["day"], app["hour"] = app["store"].stats(86400), app["store"].stats(3600)

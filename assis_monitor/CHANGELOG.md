@@ -1,3 +1,8 @@
+## 1.3.0
+- Every screen has a refresh button at the top, with the hour, minute and second of the data shown.
+- Opening the app or a screen now reads the server again, instead of showing the last scheduled reading.
+- Em português: botão de atualizar no topo de todas as telas, com hora, minuto e segundo da leitura. Ao abrir o app ou uma tela, os dados são lidos de novo.
+
 ## 1.2.1
 - An app that was already updated leaves the updates list right away, even when Home Assistant takes a while to notice.
 - Em português: um app já atualizado sai da lista na hora, mesmo que o Home Assistant demore a perceber.

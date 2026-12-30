@@ -1,10 +1,13 @@
 'use strict';
 // Telas. Cada uma desenha em V e devolve, se quiser, uma função para se atualizar sozinha.
-const V = $('#v-page'), S = {page: 'home', settings: {}, version: '', open: new Set()};
+const V = $('#v-page'), S = {stamps: {}, syncing: 0, page: 'home', settings: {}, version: '', open: new Set()};
 const page = html => { V.innerHTML = `<div class="wrap">${html}</div>` };
-const top_ = (t, extra = '') => `<div class="top"><h1>${t}</h1>${extra}</div>`;
+const hms = t => t ? new Date(t * 1000).toLocaleTimeString('pt-BR', {hourCycle: 'h23'}) : '--:--:--';
+const stampTip = t => L('Atualizar agora. Dados lidos: ', 'Refresh now. Data read: ') + (t ? new Date(t * 1000).toLocaleString(L('pt-BR', 'en')) : '–');
+const syncBtn = () => { const t = S.stamps[S.page]; return `<button class="ib t sync ${S.syncing ? 'spin' : ''}" data-a="sync" title="${stampTip(t)}" aria-label="${stampTip(t)}">${ic('sync')}<span>${hms(t)}</span></button>` };
+const top_ = (t, extra = '') => `<div class="top"><h1>${t}</h1>${S.page == 'settings' ? '' : syncBtn()}${extra}</div>`;
 const loading = t => { V.onclick = null; page(top_(t) + `<div class="loading">${L('Carregando…', 'Loading…')}</div>`) };
-const act = map => { V.onclick = e => { const b = e.target.closest('[data-a]'); if (b && V.contains(b)) map[b.dataset.a]?.(b, b.dataset.i) } };
+const act = map => { V.onclick = e => { const b = e.target.closest('[data-a]'); if (b && V.contains(b)) b.dataset.a == 'sync' ? sync(true) : map[b.dataset.a]?.(b, b.dataset.i) } };
 const set = (t, s, c) => `<div class="set"><div class="tx"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
 const sw = (a, on, l, i = '') => `<button class="sw" role="switch" data-a="${a}" data-i="${esc(i)}" aria-checked="${!!on}" aria-label="${esc(l)}"></button>`;
 const LV = {0: 'ok', 1: 'info', 2: 'alert', 3: 'bad'};
@@ -56,7 +59,7 @@ async function pHome(first) {
   const tile = (i, k, v, cls, mid, sub, go) => `<button class="tile" data-a="goto" data-i='{"go":"${go}"}'><span class="k">${ic(i, 16)}${k}</span><span class="v ${cls}">${v}</span>${mid}<small>${sub}</small></button>`;
   const use = (t, i, list, f, max) => `<section class="box"><h3>${ic(i, 16)}${t}</h3>${list.length ? list.map(x => `<div class="use"><span>${esc(x.name)}</span><b>${f(x.v)}</b><i><u style="width:${Math.max(1, Math.min(100, x.v / max * 100))}%"></u></i></div>`).join('') : `<p class="note">${L('Medindo…', 'Measuring…')}</p>`}</section>`;
   const y = V.scrollTop, focus = document.activeElement?.closest?.('.todo')?.dataset.key;
-  page(`<div class="hero l${d.verdict.level}">${ic(LV[d.verdict.level], 34)}<div class="tx"><b>${esc(d.verdict.title)}</b><span>${esc(d.verdict.text)}</span></div></div>
+  page(top_(L('Visão geral', 'Overview')) + `<div class="hero l${d.verdict.level}">${ic(LV[d.verdict.level], 34)}<div class="tx"><b>${esc(d.verdict.title)}</b><span>${esc(d.verdict.text)}</span></div></div>
     <div class="tiles">
       ${tile('cpu', L('Processador', 'CPU'), pct(l.cpu), lv(l.cpu, lim.cpu), spark(tr.map(x => x[1])), d.day?.cpu != null ? L(`média de 24 h: ${pct(Math.round(d.day.cpu))}`, `24 h average: ${pct(Math.round(d.day.cpu))}`) : L('últimos minutos', 'last few minutes'), 'perf')}
       ${tile('temp', L('Temperatura', 'Temperature'), l.temp == null ? '–' : deg(l.temp), lv(l.temp, lim.temp, lim.temp_crit), spark(tr.map(x => x[2])), l.temp == null ? L('sem sensor neste equipamento', 'no sensor on this machine') : d.day?.tempx != null ? L(`máxima de 24 h: ${deg(d.day.tempx)}`, `24 h peak: ${deg(d.day.tempx)}`) : '', 'perf')}
@@ -170,7 +173,7 @@ async function pUpdates(first) {
     return fold('u' + u.id, u.breaking.length || u.verdict == 'care' ? 2 : u.verdict == 'wait' ? 1 : 0, `${u.order ? `<i class="ord" title="${L('Ordem recomendada', 'Recommended order')}">${u.order}</i>` : ''}${esc(u.name)}`, `${tag(t(), c)}${esc(u.installed)} → ${esc(u.latest)} · ${KIND[u.kind]()}${u.published ? ' · ' + L('publicada ', 'released ') + ago(u.published) : ''}<br>${esc(u.timing)}`, body);
   };
   const cur = (n, k) => `<div class="item">${ic(d.current[k].latest && d.current[k].latest != d.current[k].version ? 'update' : 'ok')}<span class="tx"><b>${n}</b><small>${esc(d.current[k].version || '–')}${d.current[k].latest && d.current[k].latest != d.current[k].version ? ' → ' + esc(d.current[k].latest) : L(', em dia', ', up to date')}</small></span></div>`;
-  page(top_(L('Atualizações', 'Updates'), `<button class="ib t" data-a="again">${ic('sync')}<span>${L('Procurar', 'Check')}</span></button>`) + `<div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))">${cur('Home Assistant', 'core')}${cur(L('Sistema operacional', 'Operating system'), 'os')}${cur('Supervisor', 'supervisor')}</div>
+  page(top_(L('Atualizações', 'Updates')) + `<div class="tiles" style="grid-template-columns:repeat(auto-fit,minmax(13rem,1fr))">${cur('Home Assistant', 'core')}${cur(L('Sistema operacional', 'Operating system'), 'os')}${cur('Supervisor', 'supervisor')}</div>
     <h2 class="sec">${d.items.length ? L(`${d.items.length} disponíveis de ${d.total} itens instalados`, `${d.items.length} available out of ${d.total} installed items`) : ''}</h2>
     ${!d.online ? `<div class="wb info">${ic('info')}<div>${L('A leitura das novidades no GitHub está desligada em Ajustes, e a análise fica menos precisa.', 'Reading release notes from GitHub is off in Settings, so the analysis is less precise.')}</div></div>` : ''}
     ${d.items.length && d.before.length ? `<div class="wb info">${ic('info')}<div><b>${L('Antes de começar', 'Before you start')}</b> ${d.before.map(b => esc(b.t)).join(' ')}</div>${d.before.some(b => b.id == 'backup') ? btn({go: 'backups', t: L('Abrir Backups', 'Open Backups')}) : ''}</div>` : ''}
@@ -178,7 +181,7 @@ async function pUpdates(first) {
     <div class="list">${[['now', L('Agora', 'Now')], ['can', L('Agora ou depois, sem pressa', 'Now or later, no rush')], ['later', L('Melhor depois', 'Better later')]].map(([k, t]) => { const l = d.items.filter(u => u.when == k); return l.length ? `<h2 class="sec">${t}</h2>${l.map(row).join('')}` : '' }).join('') || empty('ok', L('Tudo atualizado', 'Everything is up to date'), d.at ? L('Conferido ', 'Checked ') + ago(d.at) : '')}</div>
     ${d.items.length ? `<p class="note">${L('O parecer vem das novidades publicadas e dos erros registrados neste servidor. Ele ajuda a decidir, mas não garante o resultado.', 'The advice comes from the published release notes and the errors recorded on this server. It helps you decide but doesn’t guarantee the result.')}</p>` : ''}`);
   V.scrollTop = y; reveal();
-  act({...COMMON, again: () => pUpdates('again'), notes: async (b, i) => {
+  act({...COMMON, notes: async (b, i) => {
     b.disabled = true; const u = await attempt(() => api('notes', {id: i})); b.disabled = false;
     if (!u) return;
     const list = k => { let h = '', html = ''; for (const n of u.notes || []) { if (n.h != h) { html += `${h || html ? '</ul>' : ''}<p><b>${esc(n.h)}</b></p><ul class="nl">`; h = n.h } else if (!html) html = '<ul class="nl">'; html += `<li>${esc(n[k])}</li>` } return html && html + '</ul>' };
@@ -200,13 +203,13 @@ async function pLogs(first) {
   if (S.page != 'logs') return;
   LOG.data = d;
   if (first || !$('.logv', V)) {
-    page(top_(t, `<button class="ib" data-a="copy" aria-label="${L('Copiar', 'Copy')}">${ic('copy')}</button><button class="ib" data-a="sync" aria-label="${L('Atualizar', 'Refresh')}">${ic('sync')}</button>`) + `<div class="flts"><select data-src aria-label="${L('Origem', 'Source')}">${LOG.items.map(x => `<option value="${esc(x.id)}" ${LOG.src == x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><select data-boot aria-label="${L('Inicialização', 'Start')}"><option value="0">${L('Desde que ligou', 'Since it started')}</option><option value="-1" ${LOG.boot == -1 ? 'selected' : ''}>${L('Antes do último reinício', 'Before the last restart')}</option><option value="-2" ${LOG.boot == -2 ? 'selected' : ''}>${L('Dois reinícios atrás', 'Two restarts ago')}</option></select><input type="search" value="${esc(LOG.q)}" placeholder="${L('Filtrar', 'Filter')}" aria-label="${L('Filtrar', 'Filter')}">
+    page(top_(t, `<button class="ib" data-a="copy" aria-label="${L('Copiar', 'Copy')}">${ic('copy')}</button>`) + `<div class="flts"><select data-src aria-label="${L('Origem', 'Source')}">${LOG.items.map(x => `<option value="${esc(x.id)}" ${LOG.src == x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select><select data-boot aria-label="${L('Inicialização', 'Start')}"><option value="0">${L('Desde que ligou', 'Since it started')}</option><option value="-1" ${LOG.boot == -1 ? 'selected' : ''}>${L('Antes do último reinício', 'Before the last restart')}</option><option value="-2" ${LOG.boot == -2 ? 'selected' : ''}>${L('Dois reinícios atrás', 'Two restarts ago')}</option></select><input type="search" value="${esc(LOG.q)}" placeholder="${L('Filtrar', 'Filter')}" aria-label="${L('Filtrar', 'Filter')}">
       <button class="chip ${LOG.bad ? 'on' : ''}" data-a="bad" aria-pressed="${LOG.bad}">${L('Só erros e avisos', 'Errors and warnings only')}</button><button class="chip ${LOG.live ? 'on' : ''}" data-a="live" aria-pressed="${LOG.live}">${L('Acompanhar', 'Follow')}</button></div><div class="logv"></div><button class="b wide" data-a="more">${L('Carregar mais', 'Load more')}</button>`);
     $('[data-src]', V).onchange = e => { LOG.src = e.target.value; LOG.lines = 300; pLogs() };
     $('[data-boot]', V).onchange = e => { LOG.boot = +e.target.value; pLogs() };
     $('input', V).oninput = e => { LOG.q = e.target.value; showLog() };
     const flip = (k, b) => { LOG[k] = !LOG[k]; b.classList.toggle('on', LOG[k]); b.setAttribute('aria-pressed', LOG[k]) };
-    act({bad: b => { flip('bad', b); showLog() }, live: b => { flip('live', b); pLogs() }, sync: () => pLogs(), copy: () => copyText($$('.logv div', V).map(x => x.textContent).join('\n')), more: () => { LOG.lines = Math.min(2000, LOG.lines * 3); pLogs() }});
+    act({bad: b => { flip('bad', b); showLog() }, live: b => { flip('live', b); pLogs() }, copy: () => copyText($$('.logv div', V).map(x => x.textContent).join('\n')), more: () => { LOG.lines = Math.min(2000, LOG.lines * 3); pLogs() }});
   }
   showLog();
 }

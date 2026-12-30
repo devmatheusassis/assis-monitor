@@ -12,6 +12,8 @@ Lightweight server monitor for Home Assistant.
 **Language:** English or Portuguese, in **Settings → Language**. It applies to everyone who uses the app.
 
 ## Screens
+At the top, the button with the time shows when the data on screen was read. Tap it to read again.
+
 - **Overview:** the state of the server and what to do now. Tap an item to see why it happens and the button that solves it. **Hide** removes what doesn’t matter to you.
 - **Performance:** charts from 1 hour to 1 year. Tap a point to see who was using the server at that time. Red bands mark the spikes.
 - **Problems:** repeated errors grouped, with cause and solution, and the spikes, freezes and power cuts.
@@ -38,6 +40,7 @@ In **Settings**, choose where to receive alerts and the CPU, temperature, memory
 
 ## How it stays light
 - The kernel is read every 10 seconds. App usage, every 2 minutes, one app at a time.
+- With the app open, what is on screen is read again about once a minute. With it closed, it goes back to the slower pace.
 - History is written to disk every 5 minutes, to spare the SSD or card.
 - Scanning the disk and analysing the database only happen when you ask.
 - Kept for 7 days by minute (3 days for apps) and up to 1 year by hour.

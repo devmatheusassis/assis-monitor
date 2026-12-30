@@ -49,6 +49,11 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
     await p.locator('.todo.open [data-a=hide]').first().click(); await p.waitForFunction(t => document.querySelectorAll('.todo').length == t - 1, total);
     await p.click('[data-a=hidden]'); await p.click('.sheet [data-h]'); await p.waitForFunction(t => document.querySelectorAll('.todo').length == t, total); ok(true, 'ocultar e mostrar');
 
+    // hora da leitura no topo
+    const hora = () => p.textContent('.sync span');
+    await p.waitForFunction(() => /^\d\d:\d\d:\d\d$/.test(document.querySelector('.sync span').textContent) && !document.querySelector('.sync.spin'), null, {timeout: 20000});
+    const antes = await hora(); await p.waitForTimeout(3200); await p.click('.sync'); await p.waitForSelector(`#toast.on >> text=${T('Atualizado', 'Refreshed')}`, {timeout: 20000}); ok(await hora() != antes, 'botão atualiza a hora'); await foto('hora');
+
     // desempenho
     await ir('perf'); ok(await p.locator('.chart svg').count() == 6 && await p.locator('.evb').count() >= 2, 'gráficos'); await confere('desempenho');
     const g = await p.locator('.chart svg').first().boundingBox();

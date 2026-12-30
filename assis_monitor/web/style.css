@@ -129,3 +129,4 @@ label.fl{display:block;margin-bottom:.75rem}label.fl>span{display:block;font-siz
 /* o iPhone aproxima a tela quando a letra do campo tem menos de 16px */
 @supports (-webkit-touch-callout:none){input,textarea,select{font-size:max(16px,1rem)!important}}
 .ord{display:inline-grid;place-items:center;min-width:1.5em;height:1.5em;margin-right:.5em;border-radius:99px;border:1px solid currentColor;font-style:normal;font-size:.8em;font-variant-numeric:tabular-nums}
+.sync span{font-variant-numeric:tabular-nums}.sync.spin svg{animation:gira 1s linear infinite}@keyframes gira{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.sync.spin svg{animation:none;opacity:.5}}

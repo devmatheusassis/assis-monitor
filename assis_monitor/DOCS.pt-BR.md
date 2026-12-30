@@ -11,6 +11,8 @@ Monitor leve do servidor do Home Assistant.
 4. A primeira análise leva cerca de um minuto. O que é normal e as causas ficam mais certos depois de um dia de medições.
 
 ## Telas
+No topo, o botão com a hora mostra quando os dados da tela foram lidos. Toque nele para ler de novo.
+
 - **Visão geral:** o estado do servidor e o que fazer agora. Toque em um item para ver por que acontece e o botão que resolve. **Ocultar** tira o que não importa para você.
 - **Desempenho:** gráficos de 1 hora a 1 ano. Toque em um ponto para ver quem usava o servidor naquela hora. As faixas vermelhas marcam os picos.
 - **Problemas:** erros repetidos agrupados, com causa e solução, e os picos, travamentos e quedas de energia.
@@ -43,6 +45,7 @@ Em **Ajustes**, escolha onde receber os avisos e os limites de processador, temp
 
 ## Como ele fica leve
 - O kernel é lido a cada 10 segundos. O consumo dos apps, a cada 2 minutos, um app por vez.
+- Com o app aberto, o que está na tela é relido cerca de uma vez por minuto. Fechado, volta ao ritmo mais lento.
 - O histórico vai ao disco a cada 5 minutos, para poupar o SSD ou o cartão.
 - Percorrer o disco e analisar o banco só acontecem quando você pede.
 - Guarda 7 dias por minuto (3 dias para os apps) e até 1 ano por hora.
