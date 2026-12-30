@@ -699,8 +699,13 @@ async def action(app, d, q):
         u = next((x for x in app["updates"].pending() if x["id"] == id), None)
         if not u or not u["features"] & 1:
             raise Fail(L("Esta atualização não está mais disponível.", "This update is no longer available."), 404)
-        if any(j["state"] == "running" for j in app["updates"].installing.values()):
+        busy = lambda: any(j["state"] == "running" for j in app["updates"].installing.values())
+        now = None if busy() or u["kind"] != "addon" else await app["updates"].installed(u)
+        if busy():
             raise Fail(L("Espere a outra atualização terminar.", "Wait for the other update to finish."))
+        if now == u["latest"]:
+            app["ups"], app["cache"] = await asyncio.to_thread(app["updates"].view), (0, [], [])
+            return {"done": True}
         spawn(app, "up:" + id, app["updates"].install(u, user))
         await asyncio.sleep(0)
     elif do == "suggestion":

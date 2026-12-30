@@ -122,6 +122,13 @@ async def main():
             v = E["github"]
             await mod.updates(app)
             ok(E["github"] == v, "novidades ficam guardadas")
+            velho = simular.APPS["ccab4aaf_frigate"]
+            simular.APPS["ccab4aaf_frigate"] = (velho[0], "0.18.0", *velho[2:])
+            antes = len(E["chamadas"])
+            r = await api("action", do="update", id="update.frigate_update")
+            ok(r["done"] and len(E["chamadas"]) == antes and "Frigate" not in [x["name"] for x in (await api("updates"))["items"]], "app já atualizado sai da lista, mesmo com o Home Assistant atrasado")
+            simular.APPS["ccab4aaf_frigate"] = velho
+            await mod.info(app)
             await api("settings", online=False)
             ok(not (await api("updates"))["online"], "GitHub desligado")
             await api("settings", online=True)

@@ -8,7 +8,7 @@ body:
     attributes: {label: What happened · O que aconteceu, description: What you did and what you expected · O que você fez e o que esperava ver}
     validations: {required: true}
   - type: input
-    attributes: {label: Assis Monitor version · Versão do Assis Monitor, placeholder: 1.2.0}
+    attributes: {label: Assis Monitor version · Versão do Assis Monitor, placeholder: 1.2.1}
     validations: {required: true}
   - type: input
     attributes: {label: Home Assistant version and hardware · Versão do Home Assistant e equipamento, placeholder: "2026.12, mini PC"}

@@ -1,3 +1,7 @@
+## 1.2.1
+- An app that was already updated leaves the updates list right away, even when Home Assistant takes a while to notice.
+- Em português: um app já atualizado sai da lista na hora, mesmo que o Home Assistant demore a perceber.
+
 ## 1.2.0
 - Updates now say whether to update now or later, and why, in the recommended order. They also say what to do first, such as a backup.
 - Em português: as atualizações dizem se vale a pena agora ou depois, em uma ordem recomendada, e o que fazer antes de começar.

@@ -235,7 +235,17 @@ class Updates:
         self.items, self.at = rows, time.time()
 
     def pending(self):
-        return [u for u in self.items or [] if u["on"]]
+        # o Home Assistant demora a notar um app já atualizado; quem sabe a versão instalada é o Supervisor
+        real = {a["slug"]: a.get("version") for a in self.app["state"].get("addons") or []}
+        return [u for u in self.items or [] if u["on"] and not (u["kind"] == "addon" and real.get(u["slug"]) == u["latest"])]
+
+    async def installed(self, u):
+        """Versão instalada agora de um app, segundo o Supervisor, também guardada para a lista."""
+        v = (await self.app["house"].get(f"/addons/{u['slug']}/info")).get("version")
+        for a in self.app["state"].get("addons") or []:
+            if a["slug"] == u["slug"]:
+                a["version"] = v
+        return v
 
     async def github(self, repo):
         """Versões publicadas de um repositório. Uma consulta por versão nova: o limite do GitHub é de 60 por hora."""
@@ -335,12 +345,12 @@ class Updates:
         try:
             await self.app["house"].core("POST", "services/update/install", body, timeout=3600)
         except Exception as e:   # ao atualizar o Core a conexão cai no meio: quem decide é a versão instalada
-            job["error"] = str(e)
+            job["error"] = L("O Home Assistant não conseguiu instalar. Veja o motivo em Registros → Supervisor e tente de novo.", "Home Assistant couldn’t install it. See the reason in Logs → Supervisor and try again.") if "(500)" in str(e) else str(e)
         for _ in range(60):
             try:
                 rows = await self.app["house"].template(QUERY)
                 now = next((x for x in rows if x["id"] == u["id"]), None)
-                if now and now["installed"] == u["latest"]:
+                if now and now["installed"] == u["latest"] or u["kind"] == "addon" and await self.installed(u) == u["latest"]:
                     job.pop("error", None)
                     job["state"] = "done"
                     break
