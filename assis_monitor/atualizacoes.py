@@ -47,6 +47,11 @@ def tidy(line):
     return re.sub(r"[*`]{1,3}|(?<!\w)_{1,2}(?=\w)|(?<=\w)_{1,2}(?!\w)", "", line).strip(" -•*+\t").strip()
 
 
+def brief(line):
+    """Sem o "(tuya docs)" do fim, que serve à análise mas não a quem lê."""
+    return re.sub(r"(\s*[(\[][\w .&/-]{1,60} docs[)\]],?)+$", "", line)
+
+
 def lines_of(text):
     out, head = [], ""
     for raw in (text or "").splitlines()[:1500]:
@@ -239,19 +244,37 @@ class Updates:
             if self.items and r["k"] not in keep:
                 s.run("DELETE FROM kv WHERE k=?", r["k"])
 
+    def texts(self, id=None):
+        """O que a tela mostra das novidades: só os destaques, ou tudo de uma atualização."""
+        s, out = self.app["store"], []
+        errors = s.errors(time.time() - 7 * 86400)
+        for u in self.pending():
+            n = s.get(self.key(u))
+            if n and id == u["id"]:
+                return [t for x in n["lines"] for t in (x["h"], brief(x["t"]))]
+            if n and not id:
+                r = review(u, n["lines"], errors, n["published"])
+                out += map(brief, [x["line"] for x in r["solves"]] + r["security"] + r["breaking"][:6] + r["fix_lines"][:3])
+        return out
+
     def view(self, full=None):
         """Lista para a tela. O texto das novidades só vai quando pedido."""
         s, out = self.app["store"], []
         errors = s.errors(time.time() - 7 * 86400)
+        texts = {e["sig"]: e["text"] for e in errors}
         for u in self.pending():
             n = s.get(self.key(u))
             r = review(u, n["lines"] if n else [], errors, n and n["published"])
             job = self.installing.get(u["id"])
             u2 = {**{k: u.get(k) for k in ("id", "name", "kind", "slug", "installed", "latest", "url", "busy", "pct", "skipped")}, "backup": bool(u["features"] & 8), "can": bool(u["features"] & 1), **r, "job": job}
+            u2["fix_lines"] = u2["fix_lines"][:3]
+            tr = self.app["translator"].show
+            show = lambda t: tr(brief(t))
+            for k in ("fix_lines", "security", "breaking"):
+                u2[k] = [show(t) for t in u2[k]]
+            u2["solves"] = [{**x, "line": show(x["line"]), "error": tr(texts.get(x["sig"], x["error"]))[:220]} for x in u2["solves"]]
             if full == u["id"]:
-                u2["notes"] = n["lines"] if n else []
-            else:
-                u2["fix_lines"] = u2["fix_lines"][:3]
+                u2["notes"] = [{"t": show(x["t"]), "h": tr(x["h"]), "o": brief(x["t"])} for x in n["lines"]] if n else []
             out.append(u2)
         rank = {"now": 0, "ok": 1, "care": 2, "wait": 3}
         kind = {"os": 0, "core": 1, "supervisor": 0, "addon": 2, "custom": 3}

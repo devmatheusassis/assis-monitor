@@ -33,6 +33,7 @@ const P = {
   alert: '<path d="M12 4 2.5 20h19zM12 10v4M12 17h.01"/>',
   dots: '<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/>',
   down: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+  lang: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9s1.2-6.4 3.8-9Z"/>',
   copy: '<rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/>',
   shield: '<path d="M12 3 5 6v5c0 5 3 8.5 7 10 4-1.5 7-5 7-10V6zM9 12l2 2 4-4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',

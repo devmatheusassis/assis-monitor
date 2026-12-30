@@ -8,6 +8,7 @@
 - **Pasta de configuração, só leitura:** apenas o tamanho do banco do histórico e, quando você pede, quais entidades mais gravam.
 - **Rede do servidor:** usada só para medir o tráfego das placas de rede. O app escuta no endereço interno do Home Assistant e não abre porta na rede da sua casa.
 - **Internet:** baixa as novidades públicas das versões no GitHub, que vê o seu endereço IP e quais projetos foram consultados. Nenhum dado do seu servidor é enviado. Para desligar: **Ajustes → Ler novidades no GitHub**.
+- **Tradutor, só com o app em português:** envia as novidades públicas ao Google Tradutor, que vê o seu endereço IP e quais versões foram consultadas. Usa o endereço público do Google, sem conta, e pode parar de funcionar. Mensagens de erro só são enviadas se você tocar em **Traduzir mensagem** ou escolher **Novidades e erros** em Ajustes. Antes do envio, senhas, endereços, caminhos de arquivos, nomes de entidades e o que está entre aspas são trocados por números; as demais palavras da mensagem são enviadas. Cada frase é enviada uma vez e fica guardada no seu servidor. Para desligar: **Ajustes → Traduzir para o português**.
 
 ## Proteções
 - Só atende pedidos vindos do Home Assistant, que exige login de administrador.

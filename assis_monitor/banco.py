@@ -8,7 +8,7 @@ COLS = ("cpu", "cpux", "temp", "tempx", "mem", "swap", "load", "busy", "rd", "wr
 PEAK = {"cpux", "tempx"}
 APP = ("cpu", "mem", "rx", "tx", "rd", "wr")
 MINUTES, APPS, YEAR = 7 * 86400, 3 * 86400, 400 * 86400
-DEFAULTS = {"lang": "en", "theme": "grafite", "cpu_max": 85, "temp_max": 0, "mem_max": 90, "disk_max": 85, "notify": "ha", "notify_level": 3, "online": True}
+DEFAULTS = {"lang": "en", "theme": "grafite", "cpu_max": 85, "temp_max": 0, "mem_max": 90, "disk_max": 85, "notify": "ha", "notify_level": 3, "online": True, "translate": "notes"}
 
 
 class Store:
@@ -44,6 +44,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS erro(sig TEXT PRIMARY KEY, source TEXT, module TEXT, level INTEGER, text TEXT, detail TEXT, count INTEGER, first INTEGER, last INTEGER, raw INTEGER, rawfirst REAL, hidden INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS erro_hora(sig TEXT, t INTEGER, n INTEGER, PRIMARY KEY(sig, t)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS traducao(k TEXT PRIMARY KEY, v TEXT, t INTEGER) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, time INTEGER, user TEXT, act TEXT, target TEXT);""")
         db.execute("SELECT count(*) FROM kv").fetchone()
         return db
@@ -100,7 +101,7 @@ class Store:
                 self.db.execute(f"INSERT OR REPLACE INTO hora SELECT t/3600*3600, {agg} FROM minuto WHERE t>=? AND t<? GROUP BY t/3600", (since, hour))
                 self.db.execute(f"INSERT OR REPLACE INTO app_hora SELECT t/3600*3600, slug, {', '.join(f'avg({c})' for c in APP)} FROM app_min WHERE t>=? AND t<? GROUP BY t/3600, slug", (since, hour))
                 self.put("resumido", hour)
-            for table, col, keep in (("minuto", "t", MINUTES), ("app_min", "t", APPS), ("hora", "t", YEAR), ("app_hora", "t", YEAR), ("evento", "start", YEAR), ("erro", "last", 45 * 86400), ("erro_hora", "t", 45 * 86400), ("log", "time", YEAR)):
+            for table, col, keep in (("minuto", "t", MINUTES), ("app_min", "t", APPS), ("hora", "t", YEAR), ("app_hora", "t", YEAR), ("evento", "start", YEAR), ("erro", "last", 45 * 86400), ("erro_hora", "t", 45 * 86400), ("log", "time", YEAR), ("traducao", "t", 120 * 86400)):
                 self.db.execute(f"DELETE FROM {table} WHERE {col}<?", (now - keep,))
             self.db.execute("DELETE FROM erro WHERE sig NOT IN (SELECT sig FROM erro ORDER BY last DESC LIMIT 1500)")
             self.db.execute("DELETE FROM erro_hora WHERE sig NOT IN (SELECT sig FROM erro)")

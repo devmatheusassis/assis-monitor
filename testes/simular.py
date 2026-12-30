@@ -18,7 +18,7 @@ AGORA = time.time()
 GB = 1024 ** 3
 iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
 # estado que os testes mudam
-E = {"cpu": 41.0, "temp": 68.0, "mem": 58.0, "sidebar": False, "check": True, "chamadas": [], "avisos": [], "core": True, "logs_hora": True, "github": 0, "job": None, "um_por_vez": 0, "max_juntos": 0, "zerar": set()}
+E = {"cpu": 41.0, "temp": 68.0, "mem": 58.0, "sidebar": False, "check": True, "chamadas": [], "avisos": [], "core": True, "logs_hora": True, "github": 0, "tradutor": "ok", "traduzidos": [], "job": None, "um_por_vez": 0, "max_juntos": 0, "zerar": set()}
 APPS = {
     "core_mosquitto": ("Mosquitto broker", "7.1.3", 0.4, 12e6), "a0d7b954_nodered": ("Node-RED", "20.1.0", 2.1, 210e6), "45df7312_zigbee2mqtt": ("Zigbee2MQTT", "2.7.0-1", 1.6, 160e6), "ccab4aaf_frigate": ("Frigate", "0.17.0", 17.5, 890e6),
     "5c53de3b_esphome": ("ESPHome Device Builder", "2026.12.1", 0.3, 240e6), "a0d7b954_vscode": ("Studio Code Server", "7.2.0", 5.4, 420e6), "assis_monitor": ("Assis Monitor", "1.0.0", 0.2, 38e6), "core_whisper": ("Whisper", "3.10.0", 0, 0)}
@@ -45,8 +45,31 @@ ERROS = [
     ("custom_components.heat_pump.sensor", "ERROR", "Error updating heat pump: KeyError 'compressor'", 12, 900),
     ("homeassistant.components.automation.varanda", "WARNING", "Referenced entities light.varanda_antiga are missing or not currently available", 3, 7200),
     ("homeassistant.components.recorder.util", "WARNING", "The database is locked, retrying", 5, 5000),
+    ("homeassistant.components.lg_thinq.climate", "ERROR", "Washer 'Lavanderia da Ana' at 192.168.0.77 answered oddly", 1, 3600),
     ("homeassistant.helpers.template", "WARNING", "Template variable warning: 'dict object' has no attribute 'power'", 9, 3000),
 ]
+
+
+OFICIAL = {"component.hue.issues.old_bridge.title": ("The {name} bridge is too old", "A ponte {name} é antiga demais"), "component.hue.issues.old_bridge.fix_flow.step.confirm.description": ("Replace the [bridge](https://x.y) with a **new** one.", "Troque a [ponte](https://x.y) por uma **nova**."),
+           "component.lg_thinq.exceptions.locked.message": ("The account is locked for {hours} hours", "A conta está bloqueada por {hours} horas")}
+
+
+PT = {"Fix Tuya devices unavailable after token refresh timeout": "Corrige aparelhos Tuya indisponíveis após falha ao renovar o acesso", "Bump aioesphomeapi to 45.1.0": "Atualiza aioesphomeapi para 45.1.0", "Fix camera stream worker leaking memory": "Corrige vazamento de memória no vídeo das câmeras",
+      "Fix ONVIF event subscription": "Corrige a assinatura de eventos ONVIF", "Fixed KeyError 'compressor' when the pump is in standby": "Corrigido KeyError 'compressor' com a bomba em espera"}
+
+
+def tradutor():
+    """Finge o tradutor online: marca cada linha para o teste reconhecer."""
+    r = web.RouteTableDef()
+
+    @r.post("/translate_a/single")
+    async def t(q):
+        if E["tradutor"] != "ok":
+            return web.Response(status=302, headers={"Location": "/sorry"})
+        ls = (await q.post())["q"].replace("\r", "").split("\n")
+        E["traduzidos"] += ls
+        return web.json_response([[[PT.get(x, f"Traduzido: {x}") + ("\n" if i < len(ls) - 1 else ""), x, None] for i, x in enumerate(ls)], None, "en"])
+    return r
 
 
 def escrever(p, t):
@@ -202,8 +225,10 @@ def supervisor():
             assert not k.startswith(("supervisor/", "hassio/"))
             local = {"hassio.local": {"size": 4_100_000_000, "protected": True}}
             res = {"system_log/list": lambda: [{"name": n, "message": [t], "level": lv, "source": ["x.py", 1], "timestamp": now - ha, "exception": "Traceback (most recent call last):\n  File \"x.py\"\nKeyError: 'compressor'" if "Key" in t else "", "count": q_, "first_occurred": AGORA - 80000} for n, lv, t, q_, ha in ERROS],
-                   "repairs/list_issues": lambda: {"issues": [{"domain": "homeassistant", "issue_domain": "met", "issue_id": "x", "severity": "warning", "ignored": False}]},
-                   "config_entries/get": lambda: [{"entry_id": "e1", "domain": "ipp", "title": "Impressora", "state": "setup_retry", "reason": "Timeout connecting to 192.168.0.44", "disabled_by": None}, {"entry_id": "e2", "domain": "tuya", "title": "Tuya", "state": "loaded", "reason": None, "disabled_by": None}],
+                   "repairs/list_issues": lambda: {"issues": [{"domain": "homeassistant", "issue_domain": "met", "issue_id": "x", "severity": "warning", "ignored": False}, {"domain": "hue", "issue_domain": "hue", "issue_id": "old_bridge", "translation_key": "old_bridge", "translation_placeholders": {"name": "Sala"}, "severity": "warning", "ignored": False, "is_fixable": True}]},
+                   "config_entries/get": lambda: [{"entry_id": "e1", "domain": "ipp", "title": "Impressora", "state": "setup_retry", "reason": "Timeout connecting to 192.168.0.44", "disabled_by": None}, {"entry_id": "e2", "domain": "tuya", "title": "Tuya", "state": "loaded", "reason": None, "disabled_by": None},
+                                                {"entry_id": "e3", "domain": "lg_thinq", "title": "Lavadora", "state": "setup_error", "reason": "The account is locked", "disabled_by": None, "error_reason_translation_key": "locked", "error_reason_translation_domain": "lg_thinq", "error_reason_translation_placeholders": {"hours": 2}}],
+                   "frontend/get_translations": lambda: {"resources": {k: v[c["language"] == "pt-BR"] for k, v in OFICIAL.items() if f".{c['category']}." in k and k.split(".")[1] in c["integration"]}},
                    "recorder/info": lambda: {"backlog": 3, "recording": True, "migration_in_progress": False, "db_in_default_location": True},
                    "backup/info": lambda: {"agent_errors": {}, "last_attempted_automatic_backup": iso(AGORA - 30000), "last_completed_automatic_backup": iso(AGORA - 29000), "next_automatic_backup": iso(AGORA + 56000), "state": "idle",
                                            "backups": [{"backup_id": f"b{i}", "name": n, "date": iso(AGORA - d), "agents": a, "addons": [{}] * 8, "folders": ["share"], "homeassistant_included": h, "homeassistant_version": "2026.12.2" if h else None, "database_included": h, "failed_addons": [], "failed_folders": [], "with_automatic_settings": au}
@@ -304,7 +329,8 @@ async def ligar(pasta, porta=0, antes=True, ritmo=True):
     historico(base / "ha/home-assistant_v2.db")
     _, sup = await servir(supervisor())
     _, git = await servir(github())
-    os.environ.update(AM_DEV="1", AM_DATA=str(base / "data"), AM_CONFIG=str(base / "ha"), AM_PROC=str(base / "proc"), AM_SYS=str(base / "sys"), AM_SUPERVISOR=f"http://127.0.0.1:{sup}", AM_GITHUB=f"http://127.0.0.1:{git}", AM_TICK="1", AM_PAUSE="0.05", AM_RUSH="0.02", SUPERVISOR_TOKEN="teste")
+    _, trad = await servir(tradutor())
+    os.environ.update(AM_DEV="1", AM_DATA=str(base / "data"), AM_CONFIG=str(base / "ha"), AM_PROC=str(base / "proc"), AM_SYS=str(base / "sys"), AM_SUPERVISOR=f"http://127.0.0.1:{sup}", AM_GITHUB=f"http://127.0.0.1:{git}", AM_TRADUTOR=f"http://127.0.0.1:{trad}", AM_TICK="1", AM_PAUSE="0.05", AM_RUSH="0.02", SUPERVISOR_TOKEN="teste")
     sys.path.insert(0, str(AQUI.parent / "assis_monitor"))
     if antes:
         passado(base / "data")

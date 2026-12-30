@@ -3,6 +3,7 @@ import time
 
 from conhecimento import SERIOUS, about, explain, match
 from idioma import L, join, num, size, span
+from traducao import official, plain
 
 OWN = {"core": ("Home Assistant", "Home Assistant"), "supervisor": ("Supervisor", "Supervisor"), "host": ("Sistema do servidor", "Server system"), "dns": ("DNS interno", "Internal DNS"),
        "audio": ("Áudio", "Audio"), "observer": ("Observer", "Observer"), "multicast": ("Multicast", "Multicast"), "cli": ("CLI", "CLI")}
@@ -141,7 +142,7 @@ def cause(app, ev):
     if k == "restart":
         who = name_of(app, d.get("slug", ""))
         return {"why": L(f"{who} foi iniciado de novo, por você, por uma atualização ou porque parou sozinho.", f"{who} was started again, by you, by an update or because it stopped by itself."), "do": L("Se repetir sem motivo, abra o registro dele.", "If it repeats for no reason, open its log."), "sure": False}
-    w, do = simple.get(k, (("", ""), ("", "")))
+    w, do = simple.get(k, (("Não há detalhes deste acontecimento.", "There are no details for this event."), ("Se repetir, veja em Registros o que acontecia nesse horário.", "If it repeats, check Logs for what was happening at that time.")))
     return {"why": L(*w), "do": L(*do), "sure": False}
 
 
@@ -169,19 +170,57 @@ def heat(rows):
     return {"slope": slope, "rest": my + slope * (10 - mx)}
 
 
+def broken(st):
+    return [e for e in st.get("entries") or [] if e.get("state") in ("setup_error", "setup_retry", "migration_error", "failed_unload") and not e.get("disabled_by")]
+
+
+def repairs(st):
+    return [r for r in st.get("repairs") or [] if not r.get("ignored") and r.get("domain") != "hassio"]
+
+
+def advise(app, e, where, dom, custom):
+    """Erro fora da base de conhecimento: a orientação sai do que se sabe da origem, da frequência e das atualizações."""
+    st, n = app["state"], e["day"]
+    core, bad = e["source"] == "core", next((x for x in broken(st) if dom and x["domain"] == dom), None)
+    addon = next((a for a in st.get("addons") or [] if a["slug"] == e["source"]), None)
+    title = L(f"{'Erro' if e['level'] >= 3 else 'Aviso'} de {where}", e["text"][:90])
+    if core and dom:
+        why = L(f"A integração {where} registrou uma falha que não reconheço.", f"The {where} integration logged a failure I don’t recognize.")
+    elif core:
+        why = L("O próprio Home Assistant registrou uma falha que não reconheço.", "Home Assistant itself logged a failure I don’t recognize.")
+    else:
+        why = L(f"O app {where} registrou uma falha que não reconheço.", f"The {where} app logged a failure I don’t recognize.")
+    why += " " + (L(f"Aconteceu {n} vezes em 24 horas, então não é passageira.", f"It happened {n} times in 24 hours, so it isn’t passing.") if n >= 20 else L(f"Aconteceu {n} vezes em 24 horas.", f"It happened {n} times in 24 hours.") if n > 1 else L("Aconteceu uma vez, o que costuma ser passageiro.", "It happened once, which is usually passing."))
+    if bad:
+        do = L(f"A integração {where} não está funcionando agora: recarregue-a em Configurações → Dispositivos e serviços e confira se o aparelho está ligado.", f"The {where} integration isn’t working now: reload it in Settings → Devices & services and check that the device is on.")
+    elif addon and addon.get("update_available"):
+        do = L(f"Há versão nova de {where} ({addon['version_latest']}). Atualize e veja se para.", f"There is a new version of {where} ({addon['version_latest']}). Update it and see if this stops.")
+    elif n < 5:
+        do = L("Se tudo funciona, não precisa fazer nada, e você pode ocultar.", "If everything works, there is nothing to do, and you can hide it.")
+    elif core and custom:
+        do = L("Veja em Atualizações se há versão nova dela. Se já estiver em dia, avise o autor na página do projeto: o conserto depende dele.", "Check Updates for a new version of it. If it’s up to date, tell the author on the project’s page: the fix is up to them.")
+    elif core:
+        do = L("Reinicie o aparelho e recarregue a integração. Se continuar, use Procurar no GitHub para ver se outras pessoas têm o mesmo erro.", "Restart the device and reload the integration. If it persists, use Search on GitHub to see if others have the same error.") if dom else L("Reinicie o Home Assistant. Se continuar, use Procurar no GitHub para ver se outras pessoas têm o mesmo erro.", "Restart Home Assistant. If it persists, use Search on GitHub to see if others have the same error.")
+    else:
+        do = L(f"Reinicie {where} em Apps. Se continuar, abra o registro dele e veja as linhas logo antes desta.", f"Restart {where} in Apps. If it persists, open its log and read the lines just before this one.")
+    return {"title": title, "why": why, "do": do}
+
+
 def error_view(app, e):
     from atualizacoes import domain_of, is_custom
-    key = match(e["module"], e["text"], e["detail"] or "")
-    x, dom = explain(key), domain_of(e)
+    key, dom, custom = match(e["module"], e["text"], e["detail"] or ""), domain_of(e), is_custom(e)
     where = name_of(app, e["source"])
     if e["source"] == "core":
         where = dom.replace("_", " ") if dom else "Home Assistant"
+    x = explain(key) or advise(app, e, where, dom, custom)
     q = " ".join(w for w in e["text"].split() if w.isascii() and w.isalpha())[:80]
     search = None
     if e["source"] == "core":
-        search = f"https://github.com/home-assistant/core/issues?q=is%3Aissue+{dom or ''}+" if not is_custom(e) else None
-    return {"sig": e["sig"], "source": e["source"], "where": where, "level": 3 if e["level"] >= 3 else 2, "serious": key in SERIOUS, "text": e["text"], "detail": e["detail"], "module": e["module"], "count": e["count"], "day": e["day"], "first": e["first"], "last": e["last"],
-            "title": x["title"] or e["text"][:90], "known": bool(x["title"]), "why": x["why"], "do": x["do"], "search": search and search + "+".join(q.split()[:6]), "custom": is_custom(e)}
+        search = f"https://github.com/home-assistant/core/issues?q=is%3Aissue+{dom or ''}+" if not custom else None
+    tr = app["translator"]
+    pt = tr.get(e["text"]) if tr.mode() != "off" else None
+    return {"sig": e["sig"], "source": e["source"], "where": where, "level": 3 if e["level"] >= 3 else 2, "serious": key in SERIOUS, "text": e["text"], "pt": pt, "detail": e["detail"], "module": e["module"], "count": e["count"], "day": e["day"], "first": e["first"], "last": e["last"],
+            "title": x["title"], "known": bool(key), "why": x["why"], "do": x["do"], "search": search and search + "+".join(q.split()[:6]), "custom": custom}
 
 
 def finding(id, level, area, title, why, do, actions=(), when=None):
@@ -201,7 +240,38 @@ ISSUES = {   # avisos do próprio Supervisor
     "app_port_conflict": ("Dois apps disputam a mesma porta", "Two apps want the same port"), "device_access_missing": ("Um app perdeu acesso a um aparelho", "An app lost access to a device"), "detached_addon_missing": ("Um app saiu do repositório", "An app left its repository"),
     "detached_addon_removed": ("Um app foi descontinuado", "An app was discontinued"), "deprecated_addon": ("Um app está obsoleto", "An app is deprecated"), "deprecated_arch_addon": ("Um app não terá mais versão para este equipamento", "An app will no longer support this machine"),
 }
+ISSUES |= {
+    "deprecated_app": ISSUES["deprecated_addon"], "deprecated_arch_app": ISSUES["deprecated_arch_addon"], "detached_app_missing": ISSUES["detached_addon_missing"], "detached_app_removed": ISSUES["detached_addon_removed"],
+    "deprecated_tcp_api_request": ("Um app acessa o Home Assistant de um jeito antigo", "An app accesses Home Assistant in an old way"), "disabled_data_disk": ("Um disco de dados está desativado", "A data disk is disabled"), "dns_loop": ("O DNS aponta para ele mesmo", "DNS points to itself"),
+    "duplicate_os_installation": ("Há dois sistemas instalados", "Two systems are installed"), "docker_config": ("Um app precisa ser recriado", "An app needs to be rebuilt"), "fatal_error": ("Falha grave no Supervisor", "Serious Supervisor failure"), "rpi_firmware_update_blocked": ("A atualização de firmware da placa está bloqueada", "The board’s firmware update is blocked"),
+}
+ISSUE_DO = {   # o que fazer quando o Supervisor não oferece um botão
+    "free_space": ("Apague backups antigos e apps que não usa.", "Delete old backups and apps you don’t use."), "reboot_required": ("Reinicie o servidor quando puder.", "Restart the server when you can."), "corrupt_docker": ("Reinstale o app citado.", "Reinstall the app named."),
+    "corrupt_repository": ("Remova o repositório da loja de apps e adicione de novo.", "Remove the repository from the app store and add it again."), "corrupt_filesystem": ("Faça um backup agora, guarde fora do servidor e troque o disco se o aviso voltar.", "Make a backup now, keep it off the server and replace the disk if the warning returns."),
+    "disk_lifetime": ("Faça um backup fora do servidor e programe a troca do disco.", "Make a backup off the server and plan to replace the disk."), "dns_server_failed": ("Troque o DNS em Configurações → Sistema → Rede, por exemplo para 1.1.1.1.", "Change the DNS in Settings → System → Network, for example to 1.1.1.1."),
+    "dns_server_ipv6_error": ("Se a sua internet não usa IPv6, desative-o em Configurações → Sistema → Rede.", "If your internet doesn’t use IPv6, turn it off in Settings → System → Network."), "ipv4_connection_problem": ("Confira o roteador e as opções de IPv4 em Configurações → Sistema → Rede.", "Check the router and the IPv4 options in Settings → System → Network."),
+    "missing_image": ("Reinstale o app citado.", "Reinstall the app named."), "mount_failed": ("Confira se o NAS ou computador está ligado e se a senha dele mudou.", "Check that the NAS or computer is on and whether its password changed."), "ntp_sync_failed": ("Confira a internet e o servidor de hora na rede.", "Check the internet and the network’s time server."),
+    "pwned": ("Troque a senha nas opções do app citado.", "Change the password in the options of the app named."), "update_failed": ("Veja o registro do Supervisor e tente de novo.", "Check the Supervisor log and try again."), "update_rollback": ("A versão nova não iniciou. Espere a próxima.", "The new version didn’t start. Wait for the next one."),
+    "boot_fail": ("Abra o registro do app citado e inicie-o de novo.", "Open the log of the app named and start it again."), "watchdog_restart_failed": ("Abra o registro do app citado e inicie-o de novo.", "Open the log of the app named and start it again."), "docker_ratelimit": ("Espere algumas horas e tente de novo.", "Wait a few hours and try again."),
+    "app_port_conflict": ("Mude a porta de um dos dois na aba Configuração.", "Change the port of one of them in the Configuration tab."), "device_access_missing": ("Confira se o aparelho USB está conectado e reinicie o app.", "Check that the USB device is connected and restart the app."),
+    "detached_addon_missing": ("Adicione de novo o repositório dele ou procure um substituto.", "Add its repository again or look for a replacement."), "detached_addon_removed": ("Procure um substituto e desinstale-o.", "Look for a replacement and uninstall it."),
+    "deprecated_addon": ("Procure um substituto: ele não receberá mais correções.", "Look for a replacement: it won’t get any more fixes."), "deprecated_arch_addon": ("Planeje trocar de app ou de equipamento.", "Plan to change the app or the machine."),
+}
+ISSUE_DO |= {n: ISSUE_DO[o] for n, o in (("deprecated_app", "deprecated_addon"), ("deprecated_arch_app", "deprecated_arch_addon"), ("detached_app_missing", "detached_addon_missing"), ("detached_app_removed", "detached_addon_removed"))}
+REASONS = {   # por que o Supervisor se diz com defeito ou fora do padrão
+    "data_filesystem_check_error": ("erro no disco de dados", "data disk error"), "os_filesystem_check_error": ("erro no disco do sistema", "system disk error"), "oserror_bad_message": ("arquivos corrompidos no disco", "corrupt files on disk"), "docker": ("o Docker não funciona direito", "Docker isn’t working properly"),
+    "docker_gateway_unprotected": ("a rede interna dos apps está sem proteção", "the apps’ internal network is unprotected"), "duplicate_os_installation": ("há dois sistemas instalados", "two systems are installed"), "privileged": ("o Supervisor está sem as permissões necessárias", "the Supervisor lacks the permissions it needs"),
+    "setup": ("o Supervisor não terminou de iniciar", "the Supervisor didn’t finish starting"), "supervisor": ("a atualização do Supervisor falhou", "the Supervisor update failed"), "untrusted": ("há um programa não reconhecido no sistema", "there is unrecognized software on the system"),
+    "apparmor": ("a proteção AppArmor está desligada", "AppArmor protection is off"), "cgroup_version": ("versão de controle de recursos (cgroup) incompatível", "incompatible cgroup version"), "connectivity_check": ("o teste de internet está desligado", "the internet check is off"), "content_trust": ("a verificação de origem está desligada", "content trust is off"), "custom_update_source": ("as atualizações vêm de outra origem", "updates come from another source"),
+    "dbus": ("a comunicação interna do sistema (D-Bus) falhou", "the system’s internal communication (D-Bus) failed"), "dns_server": ("o DNS interno foi trocado", "the internal DNS was replaced"), "docker_configuration": ("configuração do Docker fora do padrão", "non-standard Docker configuration"), "docker_version": ("versão do Docker incompatível", "incompatible Docker version"),
+    "home_assistant_core_custom_image": ("o Home Assistant usa uma imagem modificada", "Home Assistant uses a modified image"), "home_assistant_core_version": ("versão do Home Assistant antiga demais", "Home Assistant version too old"), "job_conditions": ("proteções do Supervisor foram desligadas", "Supervisor safeguards were turned off"), "lxc": ("o sistema roda dentro de LXC", "the system runs inside LXC"),
+    "network_manager": ("o NetworkManager não está disponível", "NetworkManager isn’t available"), "os": ("sistema operacional não suportado", "unsupported operating system"), "os_agent": ("falta o OS Agent", "OS Agent is missing"), "os_version": ("versão do sistema antiga demais", "system version too old"), "restart_policy": ("um contêiner reinicia fora das regras", "a container restarts outside the rules"),
+    "software": ("há outros programas instalados no servidor", "other software is installed on the server"), "source_mods": ("o código do Supervisor foi modificado", "the Supervisor code was modified"), "supervisor_version": ("versão do Supervisor antiga demais", "Supervisor version too old"), "systemd": ("o systemd não está disponível", "systemd isn’t available"),
+    "systemd_journal": ("o registro do sistema não está disponível", "the system journal isn’t available"), "systemd_resolved": ("o serviço de nomes do sistema não está disponível", "the system’s name service isn’t available"), "virtualization_image": ("a imagem não é a de máquina virtual", "the image isn’t the virtual machine one"), "system_architecture": ("este tipo de equipamento não é mais suportado", "this type of machine is no longer supported"),
+}
+reason = lambda k: L(*REASONS[k]) if k in REASONS else str(k).replace("_", " ")
 SUGGEST = {
+    "adopt_data_disk": ("Usar este disco", "Use this disk"), "rename_data_disk": ("Renomear o disco", "Rename the disk"), "move_local_data": ("Mover os dados", "Move the data"), "registry_login": ("Entrar no registro de imagens", "Sign in to the image registry"),
     "clear_full_backup": ("Apagar backups antigos", "Delete old backups"), "create_full_backup": ("Criar backup completo", "Create full backup"), "execute_reboot": ("Reiniciar o servidor", "Restart the server"), "execute_rebuild": ("Refazer", "Rebuild"),
     "execute_reload": ("Recarregar", "Reload"), "execute_remove": ("Remover", "Remove"), "execute_repair": ("Reparar", "Repair"), "execute_reset": ("Restaurar", "Reset"), "execute_restart": ("Reiniciar", "Restart"), "execute_start": ("Iniciar", "Start"),
     "execute_stop": ("Parar", "Stop"), "execute_update": ("Atualizar", "Update"), "enable_ntp": ("Ativar o ajuste de hora", "Turn on time sync"), "disable_boot": ("Não iniciar com o servidor", "Don’t start on boot"), "clear_port_config": ("Limpar a porta", "Clear the port"),
@@ -297,16 +367,16 @@ def findings(app):
             continue
         mine = [x for x in sugg if x.get("context") == i.get("context") and x.get("reference") == ref]
         add("sup_" + str(i.get("uuid")), 3 if k in ("corrupt_filesystem", "disk_lifetime", "pwned", "security") else 2, "system", (L(*ISSUES[k]) if k in ISSUES else L("Aviso do Supervisor: ", "Supervisor warning: ") + str(k).replace("_", " ")) + (f": {label(ref)}" if ref else ""),
-            L("Encontrado pela verificação do próprio Home Assistant.", "Found by Home Assistant’s own check."), L("Aplique a correção sugerida.", "Apply the suggested fix.") if mine else L("Abra Configurações → Sistema → Reparos no Home Assistant.", "Open Settings → System → Repairs in Home Assistant."),
+            L("Encontrado pela verificação do próprio Home Assistant.", "Found by Home Assistant’s own check."), L("Use o botão abaixo para aplicar a correção sugerida.", "Use the button below to apply the suggested fix.") if mine else L(*ISSUE_DO[k]) if k in ISSUE_DO else L("Abra Configurações → Sistema → Reparos no Home Assistant.", "Open Settings → System → Repairs in Home Assistant."),
             [DO("suggestion", x["uuid"], *SUGGEST.get(x["type"], (x["type"].replace("_", " "),) * 2), danger=x["type"] in ("execute_reboot", "clear_full_backup", "execute_remove", "execute_reset")) for x in mine[:3]])
     if res.get("unhealthy"):
-        add("unhealthy", 3, "system", L("O Supervisor se declara com defeito", "The Supervisor says it’s unhealthy"), L(f"Motivo: {join(res['unhealthy'])}. Enquanto isso, ele recusa atualizações e instalações.", f"Reason: {join(res['unhealthy'])}. Meanwhile, it refuses updates and installs."), L("Reinicie o servidor. Se continuar, consulte a página de ajuda.", "Restart the server. If it persists, see the help page."), [{"url": "https://www.home-assistant.io/more-info/unhealthy/" + res["unhealthy"][0], "t": L("Ajuda", "Help")}])
+        add("unhealthy", 3, "system", L("O Supervisor se declara com defeito", "The Supervisor says it’s unhealthy"), L(f"Motivo: {join(map(reason, res['unhealthy']))}. Enquanto isso, ele recusa atualizações e instalações.", f"Reason: {join(map(reason, res['unhealthy']))}. Meanwhile, it refuses updates and installs."), L("Reinicie o servidor. Se continuar, consulte a página de ajuda.", "Restart the server. If it persists, see the help page."), [{"url": "https://www.home-assistant.io/more-info/unhealthy/" + res["unhealthy"][0], "t": L("Ajuda", "Help")}])
     if res.get("unsupported"):
-        add("unsupported", 1, "system", L("Instalação fora do padrão suportado", "Installation outside the supported standard"), L(f"Motivo: {join(res['unsupported'])}.", f"Reason: {join(res['unsupported'])}."), L("Funciona, mas sem garantia da equipe do Home Assistant.", "It works, but with no guarantee from the Home Assistant team."), [{"url": "https://www.home-assistant.io/more-info/unsupported/" + res["unsupported"][0], "t": L("Ajuda", "Help")}])
+        add("unsupported", 1, "system", L("Instalação fora do padrão suportado", "Installation outside the supported standard"), L(f"Motivo: {join(map(reason, res['unsupported']))}.", f"Reason: {join(map(reason, res['unsupported']))}."), L("Funciona, mas sem garantia da equipe do Home Assistant.", "It works, but with no guarantee from the Home Assistant team."), [{"url": "https://www.home-assistant.io/more-info/unsupported/" + res["unsupported"][0], "t": L("Ajuda", "Help")}])
     if host.get("dt_synchronized") is False:
         add("ntp", 2, "system", L("A hora do servidor não está sincronizada", "The server’s time isn’t synced"), L("Hora errada atrapalha automações, certificados e logins.", "The wrong time breaks automations, certificates and logins."), L("Confira a internet e o servidor de hora em Configurações → Sistema → Rede.", "Check the internet and the time server in Settings → System → Network."))
     if sup.get("healthy") is False and not res.get("unhealthy"):
-        add("unhealthy", 3, "system", L("O Supervisor se declara com defeito", "The Supervisor says it’s unhealthy"), "", L("Reinicie o servidor e veja o registro do Supervisor.", "Restart the server and check the Supervisor log."), [GO("logs", "Ver registro", "View log", src="supervisor")])
+        add("unhealthy", 3, "system", L("O Supervisor se declara com defeito", "The Supervisor says it’s unhealthy"), L("Ele não informou o motivo. Enquanto isso, pode recusar atualizações e instalações.", "It didn’t give a reason. Meanwhile, it may refuse updates and installs."), L("Reinicie o servidor e veja o registro do Supervisor.", "Restart the server and check the Supervisor log."), [GO("logs", "Ver registro", "View log", src="supervisor")])
 
     # ---------- backup ----------
     b = st.get("backup")
@@ -322,18 +392,33 @@ def findings(app):
         if last and not any(x["remote"] for x in good):
             add("backup_local", 2, "backup", L("Os backups ficam só no próprio servidor", "Backups are only on the server itself"), L("Se o disco falhar ou o equipamento for roubado, os backups vão junto.", "If the disk fails or the machine is stolen, the backups go with it."), L("Adicione um segundo destino, como Google Drive, NAS ou Home Assistant Cloud.", "Add a second destination, such as Google Drive, a NAS or Home Assistant Cloud."), [GO("backups", "Abrir Backups", "Open Backups")])
         if b["errors"]:
-            add("backup_agent", 2, "backup", L("Um destino de backup não responde", "A backup destination isn’t responding"), join(b["errors"][:3]), L("Entre de novo na conta em Configurações → Dispositivos e serviços.", "Sign in again in Settings → Devices & services."), [GO("backups", "Abrir Backups", "Open Backups")])
+            add("backup_agent", 2, "backup", L("Um destino de backup não responde", "A backup destination isn’t responding"), L("O destino recusou a conexão ou está fora do ar. Mensagem: ", "The destination refused the connection or is down. Message: ") + join(b["errors"][:3]), L("Entre de novo na conta em Configurações → Dispositivos e serviços.", "Sign in again in Settings → Devices & services."), [GO("backups", "Abrir Backups", "Open Backups")])
         if not b["next"] and last:
             add("backup_plan", 2, "backup", L("O backup automático está desligado", "Automatic backup is off"), L("Você depende de lembrar de fazer.", "You depend on remembering to do it."), L("Ative em Configurações → Sistema → Backups.", "Turn it on in Settings → System → Backups."), [GO("backups", "Abrir Backups", "Open Backups")])
 
     # ---------- Home Assistant ----------
-    bad = [e for e in st.get("entries") or [] if e.get("state") in ("setup_error", "setup_retry", "migration_error", "failed_unload") and not e.get("disabled_by")]
-    for e in bad[:8]:
-        add("entry_" + e["entry_id"], 2, "ha", L(f"A integração {e['title'] or e['domain']} não está funcionando", f"The {e['title'] or e['domain']} integration isn’t working"), (e.get("reason") or L("O Home Assistant não conseguiu iniciá-la.", "Home Assistant couldn’t start it."))[:300],
-            L("Confira se o aparelho está ligado e na rede. Depois, recarregue a integração.", "Check that the device is on and connected. Then reload the integration."), [DO("reload_entry", e["entry_id"], "Recarregar", "Reload"), {"url": f"https://my.home-assistant.io/redirect/integration/?domain={e['domain']}", "t": L("Abrir integração", "Open integration")}])
-    reps = [r for r in st.get("repairs") or [] if not r.get("ignored") and r.get("domain") != "hassio"]
-    if reps:
-        add("repairs", 3 if any(r.get("severity") == "critical" for r in reps) else 2, "ha", L(f"O Home Assistant tem {len(reps)} {'reparo pendente' if len(reps) == 1 else 'reparos pendentes'}", f"Home Assistant has {len(reps)} pending {'repair' if len(reps) == 1 else 'repairs'}"), join(sorted({str(r.get("issue_domain") or r["domain"]).replace("_", " ") for r in reps})[:6]) + ".", L("Abra a página de reparos: cada item explica o que fazer.", "Open the repairs page: each item explains what to do."), [{"url": "https://my.home-assistant.io/redirect/repairs/", "t": L("Abrir reparos", "Open repairs")}])
+    for e in broken(st)[:8]:
+        raw = (e.get("reason") or "")[:300]
+        x = explain(match("", raw)) if raw else None
+        said = official(st, "exceptions", e.get("error_reason_translation_domain") or e["domain"], e.get("error_reason_translation_key"), "message", e.get("error_reason_translation_placeholders")) if e.get("error_reason_translation_key") else None
+        said = plain(said, 300) if said else app["translator"].show(raw)
+        why = (x["why"] if x else L("O Home Assistant não conseguiu iniciá-la.", "Home Assistant couldn’t start it.")) + (L(f" Mensagem: “{said}”", f" Message: “{said}”") if said else "")
+        do = {"migration_error": L("A configuração dela é de outra versão. Atualize a integração ou remova e adicione de novo.", "Its settings are from another version. Update the integration, or remove and add it again.")}.get(e["state"]) or (x["do"] if x else L("Confira se o aparelho está ligado e na rede. Depois, recarregue a integração.", "Check that the device is on and connected. Then reload the integration."))
+        add("entry_" + e["entry_id"], 2, "ha", L(f"A integração {e['title'] or e['domain']} não está funcionando", f"The {e['title'] or e['domain']} integration isn’t working"), why, do,
+            [DO("reload_entry", e["entry_id"], "Recarregar", "Reload"), {"url": f"https://my.home-assistant.io/redirect/integration/?domain={e['domain']}", "t": L("Abrir integração", "Open integration")}])
+    more, link = [], {"url": "https://my.home-assistant.io/redirect/repairs/", "t": L("Abrir reparos", "Open repairs")}
+    for r in repairs(st):
+        key, holes, who = r.get("translation_key") or r["issue_id"], r.get("translation_placeholders"), str(r.get("issue_domain") or r["domain"]).replace("_", " ")
+        title = official(st, "issues", r["domain"], key, "title", holes)
+        if not title or len(more) + sum(f["id"].startswith("repair_") for f in out) >= 8:
+            more.append((r, who))
+            continue
+        text = official(st, "issues", r["domain"], key, "description", holes) or next((t for step in ("confirm", "init") if (t := official(st, "issues", r["domain"], key, f"fix_flow.step.{step}.description", holes))), None)
+        add(f"repair_{r['domain']}_{r['issue_id']}", 3 if r.get("severity") == "critical" else 2, "ha", plain(title, 140), plain(text) if text else L(f"Aviso de {who}, na página de reparos do Home Assistant.", f"Notice from {who}, on the Home Assistant repairs page."),
+            L("Abra os reparos e use o botão de correção deste item.", "Open repairs and use this item’s fix button.") if r.get("is_fixable") else L("Siga o que o texto pede. Depois de resolvido, o aviso some sozinho.", "Follow what the text asks. Once solved, the notice goes away by itself."), [link])
+    if more:
+        n = len(more)
+        add("repairs", 3 if any(r.get("severity") == "critical" for r, _ in more) else 2, "ha", L(f"O Home Assistant tem {'mais ' if n < len(repairs(st)) else ''}{n} {'reparo pendente' if n == 1 else 'reparos pendentes'}", f"Home Assistant has {n} {'more ' if n < len(repairs(st)) else ''}pending {'repair' if n == 1 else 'repairs'}"), L("De: ", "From: ") + join(sorted({w for _, w in more})[:6]) + ".", L("Abra a página de reparos: cada item explica o que fazer.", "Open the repairs page: each item explains what to do."), [link])
     rec = st.get("recorder") or {}
     if rec and rec.get("recording") is False and not rec.get("migration_in_progress"):
         add("rec_off", 3, "ha", L("O histórico não está sendo gravado", "History isn’t being saved"), L("O gravador do Home Assistant parou.", "Home Assistant’s recorder stopped."), L("Veja se há erro de banco em Problemas e reinicie o Home Assistant.", "Look for database errors in Problems and restart Home Assistant."), [GO("problems", "Ver problemas", "View problems"), DO("core_restart", "", "Reiniciar o Home Assistant", "Restart Home Assistant")])
@@ -349,7 +434,7 @@ def findings(app):
         add("err_" + e["sig"], 3, "errors", f"{e['title']}: {e['where']}" if e["source"] != "host" else e["title"], e["why"], e["do"], [GO("problems", "Ver mensagem", "View message", sig=e["sig"])], when=e["last"])
     many = sorted([e for e in errs if not e["serious"] and e["day"] >= 50], key=lambda e: -e["day"])[:3]
     for e in many:
-        add("err_" + e["sig"], 2, "errors", L(f"{e['where']}: mesmo erro {e['day']} vezes em 24 horas", f"{e['where']}: same error {e['day']} times in 24 hours"), f"{e['title']}. {e['why']}" if e["known"] else e["text"][:240], e["do"], [GO("problems", "Ver detalhes", "View details", sig=e["sig"])], when=e["last"])
+        add("err_" + e["sig"], 2, "errors", L(f"{e['where']}: mesmo erro {e['day']} vezes em 24 horas", f"{e['where']}: same error {e['day']} times in 24 hours"), f"{e['title']}. {e['why']}" if e["known"] else e["why"], e["do"], [GO("problems", "Ver detalhes", "View details", sig=e["sig"])], when=e["last"])
     ups = app["ups"] or []
     for u in [u for u in ups if u["verdict"] == "now" and not u["skipped"]][:4]:
         add("up_" + u["id"], 2, "updates", L(f"Atualize {u['name']} para {u['latest']}", f"Update {u['name']} to {u['latest']}"), u["why"] + (f" “{(u['security'] or [u['solves'][0]['line'] if u['solves'] else ''])[0]}”" if u["security"] or u["solves"] else ""), L("O backup é feito antes, quando disponível.", "A backup is made first, when available.") if u["backup"] else L("Faça um backup antes.", "Make a backup first."), [GO("updates", "Ver análise", "View analysis", id=u["id"])])

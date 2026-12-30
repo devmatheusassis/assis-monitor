@@ -8,6 +8,7 @@
 - **Configuration folder, read-only:** only the size of the history database and, when you ask, which entities write the most.
 - **Server network:** used only to measure traffic on the network cards. The app listens on the internal Home Assistant address and opens no port on your home network.
 - **Internet:** downloads public release notes from GitHub, which sees your IP address and which projects were looked up. No data about your server is sent. Turn it off in **Settings → Read release notes from GitHub**.
+- **Translator, only with the app in Portuguese:** sends public release notes to Google Translate, which sees your IP address and which versions were looked up. It uses Google’s public address, without an account, and may stop working. Error messages are only sent if you tap **Translate message** or choose **Release notes and errors** in Settings. Before sending, passwords, addresses, file paths, entity names and anything in quotes are replaced with numbers; other words in the message are sent. Each sentence is sent once and kept on your server. Turn it off in **Settings → Translate to Portuguese**.
 
 ## Protections
 - Only answers requests coming from Home Assistant, which requires an administrator login.

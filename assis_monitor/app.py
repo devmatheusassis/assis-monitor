@@ -21,6 +21,7 @@ from casa import Fail, House
 from coleta import Host
 from conhecimento import HOST_KEYS, clean, level_of, match, signature
 from idioma import L, size
+from traducao import Translator
 
 HERE = Path(__file__).parent
 DATA = Path(os.environ.get("AM_DATA", "/data"))
@@ -231,9 +232,14 @@ async def house(app):
     if isinstance(reps, dict):
         st["repairs"] = reps.get("issues") or []
     if isinstance(entries, list):
-        st["entries"] = [{k: e.get(k) for k in ("entry_id", "domain", "title", "state", "reason", "disabled_by")} for e in entries]
+        st["entries"] = [{k: e.get(k) for k in ("entry_id", "domain", "title", "state", "reason", "disabled_by", "error_reason_translation_key", "error_reason_translation_domain", "error_reason_translation_placeholders")} for e in entries]
     if isinstance(rec, dict):
         st["recorder"] = rec
+    tr = app["translator"]
+    await tr.official({"issues": {r["domain"] for r in analise.repairs(st)}, "exceptions": {e.get("error_reason_translation_domain") or e["domain"] for e in analise.broken(st) if e.get("error_reason_translation_key")}})
+    if tr.mode() == "all":
+        errs = s.errors(time.time() - 7 * 86400)
+        await tr.load([e["text"] for e in sorted(errs, key=lambda e: -e["last"])[:60]] + [e["reason"] for e in analise.broken(st) if e.get("reason")], private=True)
 
 
 async def backups(app):
@@ -256,7 +262,11 @@ async def updates(app):
     await u.refresh()
     app["ups"] = await asyncio.to_thread(u.view)
     await u.background()
+    tr = app["translator"]
+    if tr.mode() != "off":
+        await tr.load(await asyncio.to_thread(u.texts))
     app["ups"] = await asyncio.to_thread(u.view)
+    app["cache"] = (0, [], [])
 
 
 async def read_logs(app):
@@ -502,8 +512,24 @@ async def notes(app, d, q):
     if not it:
         raise Fail(L("Esta atualização não está mais disponível.", "This update is no longer available."), 404)
     await u.load(it, bool(d.get("again")))
+    tr = app["translator"]
+    whole = tr.mode() == "off" or await tr.load(await asyncio.to_thread(u.texts, it["id"]), force=bool(d.get("again")), seconds=12)
     app["ups"] = await asyncio.to_thread(u.view)
-    return next(x for x in await asyncio.to_thread(u.view, it["id"]) if x["id"] == it["id"])
+    return {"whole": whole, "translate": tr.mode()} | next(x for x in await asyncio.to_thread(u.view, it["id"]) if x["id"] == it["id"])
+
+
+@api("translate")
+async def translate(app, d, q):
+    """Traduz a mensagem de um erro quando a pessoa pede."""
+    e = next((e for e in app["store"].errors(0, True) + app["store"].errors(0) if e["sig"] == d.get("sig")), None)
+    if not e:
+        raise Fail(L("Este erro não está mais na lista.", "This error is no longer on the list."), 404)
+    tr = app["translator"]
+    if not tr.get(e["text"]):
+        await tr.load([e["text"]], private=True, force=True)
+    if not tr.get(e["text"]) and tr.refused:
+        raise Fail(L("O tradutor não respondeu. Tente mais tarde.", "The translator didn’t respond. Try again later."), 502)
+    return {"text": tr.get(e["text"]) or e["text"]}
 
 
 @api("logs")
@@ -722,10 +748,18 @@ async def settings(app, d, q):
             raise Fail(L("Pedido inválido.", "Invalid request."))
         elif k == "online":
             v = bool(v)
+        elif k == "translate" and v not in ("off", "notes", "all"):
+            raise Fail(L("Pedido inválido.", "Invalid request."))
         s.settings[k] = v
     s.put("settings", s.settings)
     idioma.use(s.settings["lang"])
     app["cache"] = (0, [], [])
+    if {"lang", "translate", "online"} & set(d):
+        app["translator"].rest = 0
+        spawn(app, "house", house(app))
+        if app["updates"].items is not None:
+            app["ups"] = await asyncio.to_thread(app["updates"].view)
+            spawn(app, "updates", updates(app))
     return s.settings
 
 
@@ -822,6 +856,7 @@ def make():
     warnings.filterwarnings("ignore", "Changing state of started", DeprecationWarning)   # um processo só, um app só: o estado muda à vontade
     app = web.Application(middlewares=[guard], client_max_size=200_000)
     app["store"], app["host"], app["watch"], app["updates"] = Store(DATA), Host(str(DATA)), analise.Watch(), Updates(app)
+    app["translator"], app["tradutor"] = Translator(app), os.environ.get("AM_TRADUTOR", "https://translate.googleapis.com")
     app.update(state={}, live=None, trail=[], minute={"t": 0, "rows": []}, apps={"at": 0, "rows": {}}, counters={}, restarted={}, said={}, down={}, chatty={}, tasks={}, running={}, ups=None, latency=None, viewed=-1e9, tick=None, born=time.time(), cache=(0, [], []),
                self="", growing=[], heat=None, full_in=None, top_day=[], measuring=asyncio.Lock(), pause=float(os.environ.get("AM_PAUSE", 5)), rush=float(os.environ.get("AM_RUSH", 1)), github=os.environ.get("AM_GITHUB", "https://api.github.com"))
     idioma.use(app["store"].settings["lang"])

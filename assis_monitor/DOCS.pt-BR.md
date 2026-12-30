@@ -30,6 +30,12 @@ Monitor leve do servidor do Home Assistant.
 
 O parecer compara as novidades publicadas com os erros do seu servidor. Ele ajuda a decidir, mas não garante o resultado.
 
+## Textos em português
+- Reparos e falhas de integrações usam o texto oficial do Home Assistant, sem internet.
+- As novidades das atualizações são traduzidas pelo Google Tradutor. **Ver original** mostra o texto do autor, e sem conexão aparece só ele.
+- Nos erros, toque em **Traduzir mensagem**. Para traduzir todas, escolha **Novidades e erros** em **Ajustes → Traduzir para o português**. Veja antes o que é enviado em [Segurança e privacidade](https://github.com/devmatheusassis/assis-monitor/blob/main/docs/SECURITY.pt-BR.md).
+- A tela **Registros** mostra sempre o texto original.
+
 ## Avisos e limites
 Em **Ajustes**, escolha onde receber os avisos e os limites de processador, temperatura, memória e disco. Um pico de processamento só conta depois de 30 segundos acima do limite. O que já existia quando você instalou aparece na tela, sem aviso.
 

@@ -24,7 +24,10 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
       ok(await p.evaluate(() => { const v = document.querySelector('#v-page'); return v.scrollWidth <= v.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1 }), `tela mais larga que o aparelho (${onde})`);
       const t = await p.evaluate(() => { const c = document.body.cloneNode(true); c.querySelectorAll('.logv,script,pre,.code,.q,select').forEach(e => e.remove()); return [c.textContent, ...[...c.querySelectorAll('[aria-label],[title],[placeholder]')].flatMap(e => [e.getAttribute('aria-label'), e.title, e.placeholder])].filter(Boolean).join(' | ') });
       ok(!/undefined|NaN|\[object|Infinity|null/.test(t), `valor solto na tela (${onde}): ${t.match(/.{0,40}(undefined|NaN|\[object|Infinity|null).{0,20}/)?.[0]}`);
-      if (!EN) return;
+      if (!EN) {   // e em português não pode sobrar inglês
+        const r = t.replace(/Traduzido: .*?(?=\n|$)|(Studio Code|Device|Heat|Solar|Home|Mosquitto|Node)[\w -]*(Server|Builder|Pump|Card|Assistant|broker|RED)|Language|“[^”]*”/g, '').match(/.{0,30}(?<![\w/.-])(the|with|failed|error|update|and|from|your|not|open|check|is|are|this|when)(?![\w/.-]).{0,30}/i);
+        return ok(!r, `inglês na tela em português (${onde}): ${r?.[0]}`);
+      }
       const m = t.replace(/Matheus Henrique de Assis|Ronda da noite|Antes de mexer no Node-RED|sensor\.[a-z_]+|Impressora|varanda_antiga/g, '').match(/.{0,30}([ãõçáéíóúâêô]|(?<![\w/.-])(de|para|não|com|nenhum|depois|antes|uma?|seu|sua|horas?|dias?|vezes|servidor|backup automático)(?![\w/.-])).{0,30}/i);
       ok(!m, `português na tela em inglês (${onde}): ${m?.[0]}`);
     };
@@ -59,7 +62,7 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
 
     // problemas
     await ir('problems'); await confere('problemas'); await p.locator('.todo >> text=/^tuya/').click(); await foto('problemas'); await p.click('.todo.open [data-a=details]'); await p.waitForSelector('.sheet .bars'); await confere('detalhes'); await foto('erro'); await p.keyboard.press('Escape');
-    await todas('.todo:not(.open)>button'); await confere('erros abertos');
+    await todas('.todo:not(.open)>button'); await confere('erros abertos'); if (!EN) { await p.locator('.todo:has-text("lg thinq") [data-a=tr]').click(); await p.waitForSelector('.todo:has-text("lg thinq") .code >> text=Traduzido'); ok(true, 'traduz um erro') } else ok(!await p.locator('[data-a=tr]').count(), 'sem tradutor em inglês');
     await p.fill('input[type=search]', 'usb'); await p.waitForFunction(() => document.querySelectorAll('.todo').length == 1); ok(true, 'filtro'); await p.fill('input[type=search]', '');
     await p.click('[data-a=tab][data-i=events]'); await p.selectOption('[data-span]', 'week'); await p.waitForFunction(() => document.querySelectorAll('.todo').length >= 3); await todas('.todo:not(.open)>button'); await confere('picos e quedas'); await foto('picos');
     await p.click('.top [data-a=more]'); await confere('menu'); await p.keyboard.press('Escape');
@@ -68,7 +71,7 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
 
     // atualizações
     await confere('atualizações'); await p.waitForTimeout(200); await foto('atualizacoes'); await todas('.todo:not(.open)>button'); await confere('atualizações abertas');
-    await p.locator('.todo:has-text("Home Assistant Core") [data-a=notes]').click(); await p.waitForSelector('.sheet .nl'); await confere('novidades'); await p.keyboard.press('Escape');
+    await p.locator('.todo:has-text("Home Assistant Core") [data-a=notes]').click(); await p.waitForSelector('.sheet .nl'); await confere('novidades'); await foto('novidades'); if (!EN) { ok(/^Corrige/.test(await p.textContent('.sheet .nl li')), 'novidades em português'); await p.click('[data-orig]'); ok(/^Fix/.test(await p.textContent('.sheet .nl li')), 'ver original') } await p.keyboard.press('Escape');
     await p.locator('.todo:has-text("Solar Card") [data-a=do]').click(); await p.waitForSelector('footer'); await confere('confirmar'); await foto('confirmar'); await p.click('footer .pri'); await p.waitForSelector('.todo:has-text("Solar Card")', {state: 'detached', timeout: 40000}).catch(() => {}); await ir('home'); await ir('updates');
     ok(await p.locator('.todo:has-text("Solar Card")').count() == 0, 'atualizou');
 

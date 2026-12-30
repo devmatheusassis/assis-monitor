@@ -112,7 +112,7 @@ async def main():
             ok({n: x["verdict"] for n, x in u.items()} == {"Home Assistant Core": "now", "Heat Pump": "now", "Solar Card": "ok", "Frigate": "care"}, "pareceres")
             ok(u["Home Assistant Core"]["fixes"] >= 2 and u["Heat Pump"]["security"] and u["Frigate"]["breaking"], "leitura das novidades")
             n = await api("notes", id="update.home_assistant_core_update")
-            txt = " ".join(x["t"] for x in n["notes"])
+            txt = " ".join(x["o"] for x in n["notes"])
             ok("ONVIF" in txt and "old thing" not in txt and "Beta only" not in txt and "https://" not in txt, "só as versões do intervalo")
             v = E["github"]
             await mod.updates(app)
@@ -121,6 +121,37 @@ async def main():
             ok(not (await api("updates"))["online"], "GitHub desligado")
             await api("settings", online=True)
             ok(at.jump("1.2.3", "1.2.4") == "patch" and at.jump("v1.2", "2.0") == "major", "tamanho do salto")
+
+            # tradução
+            t = {f["id"]: f for f in (await api("overview", fresh=True))["items"]}
+            ok(t["repair_hue_old_bridge"]["title"] == "A ponte Sala é antiga demais" and t["repair_hue_old_bridge"]["why"] == "Troque a ponte por uma nova.", "reparo com o texto oficial")
+            ok("bloqueada por 2 horas" in t["entry_e3"]["why"] and "repairs" in t, "motivo oficial da integração")
+            ok(n["notes"][0]["t"].startswith("Corrige") and "docs" not in n["notes"][0]["o"] and n["notes"][0]["o"].startswith("Fix Tuya") and n["whole"], "novidades traduzidas, com o original junto")
+            ok(all(x.startswith("Traduzido: ") for x in u["Frigate"]["breaking"] + u["Heat Pump"]["security"]), "destaques traduzidos")
+            ok(not any("Lavanderia" in x or "Washer" in x for x in E["traduzidos"]), "erros não saem do servidor sem a pessoa pedir")
+            errs = (await api("problems", span="week"))["errors"]
+            ok(all(len(x["why"]) > 20 and len(x["do"]) > 20 and x["title"] for x in errs), "todo erro tem causa e o que fazer")
+            odd = next(x for x in errs if "Washer" in x["text"])
+            ok(odd["title"] == "Erro de lg thinq" and "recarregue" in odd["do"] and odd["pt"] is None, "erro desconhecido em português e com orientação")
+            ok((await api("translate", sig=odd["sig"]))["text"] == "Traduzido: Washer 'Lavanderia da Ana' at 192.168.0.77 answered oddly", "traduz um erro a pedido")
+            ok(E["traduzidos"][-1] == "Washer {1} at {2} answered oddly", "sem mandar nomes nem endereços")
+            ok(all(f["why"] and f["do"] for f in t.values()), "todo achado tem causa e o que fazer")
+            v = len(E["traduzidos"])
+            await mod.updates(app)
+            ok(len(E["traduzidos"]) == v, "traduz cada frase uma vez")
+            E["tradutor"] = "recusa"
+            app["store"].run("DELETE FROM traducao")
+            n2 = await api("notes", id="update.home_assistant_core_update", again=True)
+            ok(not n2["whole"] and n2["notes"][0]["t"].startswith("Fix Tuya"), "sem tradutor, mostra o original")
+            await api("translate", 502, sig=odd["sig"])
+            E["tradutor"] = "ok"
+            await api("settings", translate="all")
+            await ate(lambda: any("Washer {1}" in x for x in E["traduzidos"][v:]), "traduz os erros quando ligado")
+            await api("settings", translate="off")
+            ok((await api("notes", id="update.home_assistant_core_update"))["notes"][0]["t"].startswith("Fix Tuya"), "tradução desligada")
+            await api("settings", 400, translate="x")
+            await api("settings", translate="notes")
+            await ate(lambda: "updates" not in app["tasks"] and "house" not in app["tasks"], "tarefas da tradução terminam")
 
             # registros
             l = (await api("logs", src="core"))["lines"]
@@ -228,6 +259,9 @@ async def main():
             en = json.dumps(await api("overview"), ensure_ascii=False)
             await api("settings", lang="pt")
             ok("Update" in en, "análise em inglês")
+            pares = [("We found a custom integration hacs which has not been tested by Home Assistant", "custom"), ("Login attempt or request with invalid authentication from x", "login"), ("Socket error on client <unknown>, disconnecting.", "mqtt"), ("Failed to serve quic stream", "tunel"),
+                     ("Setup failed for custom integration 'x': No setup function defined.", "preparar"), ("Platform tuya does not generate unique IDs", "id_repetido"), ("A quick brown fox", None), ("500 Internal Server Error", "servico"), ("out of memory: killed process", "oom")]
+            ok(all(con.match("", a) == b for a, b in pares), f"base de conhecimento {[(a, con.match('', a)) for a, b in pares if con.match('', a) != b]}")
         await run.cleanup()
 
         # religar: o histórico fica, e parar pelo Supervisor não é queda de energia
