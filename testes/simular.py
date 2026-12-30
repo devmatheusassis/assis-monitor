@@ -207,8 +207,10 @@ def supervisor():
             E["avisos"].append((s, b))
         if d == "update":
             u = next(x for x in UPS if x["id"] == b["entity_id"])
+            if b["entity_id"] in E.get("recusa", ()):
+                return web.json_response({"message": "Error creating backup: Backup manager busy: create_backup"}, status=500)
             if E.get("falha"):
-                return web.Response(status=500)
+                return web.json_response({"message": E["falha"]}, status=500) if isinstance(E["falha"], str) else web.Response(status=500)
             u.update(installed=u["latest"], on=False)
         return web.json_response([])
 
@@ -361,6 +363,7 @@ async def main():
 
 
 if __name__ == "__main__":
+    E["recusa"] = {"update.heat_pump_update"}
     try:
         asyncio.run(main())
     except KeyboardInterrupt:

@@ -7,6 +7,7 @@ import time
 
 from aiohttp import ClientError, ClientTimeout
 
+from conhecimento import explain, match
 from idioma import L, join
 
 log = logging.getLogger("atualizacoes")
@@ -214,6 +215,18 @@ def before(app):
     return out
 
 
+def refusal(e):
+    """Por que a instalação falhou: o motivo do Home Assistant e, quando reconheço, o que fazer."""
+    said = getattr(e, "said", "")
+    if not said:
+        return L("O Home Assistant não conseguiu instalar e não disse o motivo. Veja em Registros → Home Assistant.", "Home Assistant couldn’t install it and gave no reason. See Logs → Home Assistant.")
+    if re.search(r"backup", said, re.I):
+        tip = L("O backup feito antes da atualização falhou, e por isso nada foi instalado. Confira a tela Backups.", "The backup made before the update failed, so nothing was installed. Check the Backups screen.")
+    else:
+        tip = (explain(match("", said)) or {}).get("do", "")
+    return L("Motivo informado pelo Home Assistant: ", "Reason given by Home Assistant: ") + f"“{said}” {tip}".strip()
+
+
 class Updates:
     def __init__(self, app):
         self.app, self.items, self.at, self.installing = app, None, 0, {}
@@ -345,8 +358,9 @@ class Updates:
         try:
             await self.app["house"].core("POST", "services/update/install", body, timeout=3600)
         except Exception as e:   # ao atualizar o Core a conexão cai no meio: quem decide é a versão instalada
-            job["error"] = L("O Home Assistant não conseguiu instalar. Veja o motivo em Registros → Supervisor e tente de novo.", "Home Assistant couldn’t install it. See the reason in Logs → Supervisor and try again.") if "(500)" in str(e) else str(e)
-        for _ in range(60):
+            job["error"] = refusal(e)
+        for i in range(480):   # uns 5 minutos, ou até 40 enquanto o Home Assistant disser que está instalando
+            now = None
             try:
                 rows = await self.app["house"].template(QUERY)
                 now = next((x for x in rows if x["id"] == u["id"]), None)
@@ -358,6 +372,8 @@ class Updates:
                     break
             except Exception:
                 pass
+            if i >= 60 and not (now and now["busy"]):
+                break
             await asyncio.sleep(self.app["pause"])
         if job["state"] != "done":
             job["state"] = "failed"

@@ -80,6 +80,13 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
     await p.locator('.todo:has-text("Solar Card") [data-a=do]').click(); await p.waitForSelector('footer'); await confere('confirmar'); await foto('confirmar'); await p.click('footer .pri'); await p.waitForSelector('.todo:has-text("Solar Card")', {state: 'detached', timeout: 40000}).catch(() => {}); await ir('home'); await ir('updates');
     ok(await p.locator('.todo:has-text("Solar Card")').count() == 0, 'atualizou');
 
+    // falha: mostra o motivo e abre a janela do Home Assistant daquele item
+    await p.evaluate(() => { const e = document.createElement('home-assistant'); window.abriu = []; e.addEventListener('hass-more-info', x => window.abriu.push(x.detail.entityId)); document.body.append(e) });
+    const hp = p.locator('.todo:has-text("Heat Pump")'); if (!await hp.locator('[data-a=do]').isVisible()) await hp.locator('button').first().click();
+    await hp.locator('[data-a=do]').click(); await p.click('footer .pri'); await p.waitForFunction(() => window.abriu.length == 1, null, {timeout: 25000});
+    ok((await p.evaluate(() => window.abriu[0])) == 'update.heat_pump_update' && /Backup manager busy/.test(await hp.textContent()), 'falhou: motivo e janela do Home Assistant'); await foto('falhou');
+    await hp.locator('[data-a=ha]').click(); ok(await p.evaluate(() => window.abriu.length) == 2, 'botão abrir no Home Assistant'); await confere('atualização que falhou');
+
     // registros
     await ir('logs'); await p.waitForSelector('.logv .l3'); ok(await p.locator('.logv div').count() == 60, 'registro'); await confere('registros'); await foto('registros');
     await p.click('[data-a=bad]'); ok(await p.locator('.logv div').count() == 7, 'só erros'); await p.click('[data-a=bad]'); await p.fill('.flts input', 'token 9'); ok(await p.locator('.logv div').count() == 1, 'filtro do registro'); await p.fill('.flts input', '');

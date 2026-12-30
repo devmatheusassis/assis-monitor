@@ -229,9 +229,10 @@ async def main():
             await api("action", 400, do="update", id="update.frigate_update")
             await ate(lambda: app["updates"].installing["update.solar_card_update"]["state"] != "running", "atualização termina", 30)
             ok(app["updates"].installing["update.solar_card_update"]["state"] == "done" and ("update.install", {"entity_id": "update.solar_card_update"}) in E["chamadas"], "instala sem pedir backup a quem não faz")
-            E["falha"] = True
+            E["falha"] = "Error creating backup: Backup manager busy: create_backup"
             await api("action", do="update", id="update.heat_pump_update")
             await ate(lambda: app["updates"].installing["update.heat_pump_update"]["state"] == "failed", "falha da atualização aparece", 30)
+            ok("Backup manager busy" in app["updates"].installing["update.heat_pump_update"]["error"] and "Backups" in app["updates"].installing["update.heat_pump_update"]["error"], "motivo da falha e o que fazer")
             E["falha"] = False
             a = (await api("activity"))["items"]
             ok(any(x["user"] == "Ana" for x in a) and len(a) > 6, "atividade com o nome de quem fez")

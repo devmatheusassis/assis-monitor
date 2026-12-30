@@ -36,6 +36,7 @@ async function run(x, after) {
   if (['core_restart', 'core_check', 'app_start', 'app_stop', 'app_restart', 'suggestion', 'reload_entry'].includes(x.do)) toast(L('Um momento…', 'One moment…'));
   const r = await attempt(() => api('action', x));
   if (!r) return;
+  if (x.do == 'update') (S.asked ||= new Set()).add(x.id);
   if (DONE[x.do]) toast(DONE[x.do]());
   (after || refresh)(true);
 }
@@ -156,6 +157,14 @@ async function report() { const d = await attempt(() => api('report')); if (d) c
 // ---------- atualizações ----------
 const VERD = {now: ['g', () => L('Atualize', 'Update now')], ok: ['g', () => L('Tranquila', 'Safe')], care: ['l2', () => L('Com cuidado', 'With care')], wait: ['l1', () => L('Espere', 'Wait')]};
 const KIND = {core: () => 'Home Assistant', os: () => L('Sistema', 'System'), supervisor: () => 'Supervisor', addon: () => 'App', custom: () => L('Personalizada', 'Custom')};
+/** Abre, por cima do Assis Monitor, a janela de atualização do próprio Home Assistant para este item. */
+function openHA(id) {
+  try {
+    const el = parent.document.querySelector('home-assistant');
+    if (el) return el.dispatchEvent(new parent.CustomEvent('hass-more-info', {detail: {entityId: id}, bubbles: true, composed: true}));
+  } catch {}
+  open('https://my.home-assistant.io/redirect/updates/', '_blank', 'noopener');
+}
 async function pUpdates(first) {
   if (first) loading(L('Atualizações', 'Updates'));
   let d;
@@ -169,7 +178,7 @@ async function pUpdates(first) {
       ${u.solves.length ? `<p><b>${L('Erros daqui que ela pode resolver', 'Errors here it may fix')}</b></p>${u.solves.slice(0, 5).map(s => `<div class="q ${s.sure ? 'g' : 'l1'}">“${esc(s.line)}”<small>${s.sure ? L('Parece ser este erro: ', 'Looks like this error: ') : L('Mesma integração, talvez não o mesmo erro: ', 'Same integration, maybe not the same error: ')}${esc(s.error)}</small></div>`).join('')}` : u.read ? `<p class="note">${L('Nenhum dos erros registrados aqui é citado nas novidades.', 'None of the errors recorded here is mentioned in the release notes.')}</p>` : ''}
       ${u.breaking.length ? `<p><b>${L('Leia antes', 'Read first')}</b></p><ul class="nl">${u.breaking.slice(0, 6).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       ${u.security.length ? `<p><b>${L('Segurança', 'Security')}</b></p><ul class="nl">${u.security.slice(0, 5).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-      <div class="acts">${u.can && !busy ? btn({do: 'update', id: u.id, name: u.name, from: u.installed, to: u.latest, backup: u.backup, kind: u.kind, t: L('Atualizar', 'Update'), pri: u.verdict != 'wait'}) : ''}<button class="b" data-a="notes" data-i="${esc(u.id)}">${L('Novidades', 'Release notes')}${u.fixes ? ` (${plural(u.fixes, L('correção', 'fix'), L('correções', 'fixes'))})` : ''}</button>${u.url ? btn({url: u.url, t: L('Página oficial', 'Official page')}) : ''}</div>`;
+      <div class="acts">${u.can && !busy ? btn({do: 'update', id: u.id, name: u.name, from: u.installed, to: u.latest, backup: u.backup, kind: u.kind, t: L('Atualizar', 'Update'), pri: u.verdict != 'wait' && j?.state != 'failed'}) : ''}<button class="b ${j?.state == 'failed' ? 'pri' : ''}" data-a="ha" data-i="${esc(u.id)}">${ic('link', 16)}${L('Abrir no Home Assistant', 'Open in Home Assistant')}</button><button class="b" data-a="notes" data-i="${esc(u.id)}">${L('Novidades', 'Release notes')}${u.fixes ? ` (${plural(u.fixes, L('correção', 'fix'), L('correções', 'fixes'))})` : ''}</button>${u.url ? btn({url: u.url, t: L('Página oficial', 'Official page')}) : ''}</div>`;
     return fold('u' + u.id, u.breaking.length || u.verdict == 'care' ? 2 : u.verdict == 'wait' ? 1 : 0, `${u.order ? `<i class="ord" title="${L('Ordem recomendada', 'Recommended order')}">${u.order}</i>` : ''}${esc(u.name)}`, `${tag(t(), c)}${esc(u.installed)} → ${esc(u.latest)} · ${KIND[u.kind]()}${u.published ? ' · ' + L('publicada ', 'released ') + ago(u.published) : ''}<br>${esc(u.timing)}`, body);
   };
   const cur = (n, k) => `<div class="item">${ic(d.current[k].latest && d.current[k].latest != d.current[k].version ? 'update' : 'ok')}<span class="tx"><b>${n}</b><small>${esc(d.current[k].version || '–')}${d.current[k].latest && d.current[k].latest != d.current[k].version ? ' → ' + esc(d.current[k].latest) : L(', em dia', ', up to date')}</small></span></div>`;
@@ -181,7 +190,11 @@ async function pUpdates(first) {
     <div class="list">${[['now', L('Agora', 'Now')], ['can', L('Agora ou depois, sem pressa', 'Now or later, no rush')], ['later', L('Melhor depois', 'Better later')]].map(([k, t]) => { const l = d.items.filter(u => u.when == k); return l.length ? `<h2 class="sec">${t}</h2>${l.map(row).join('')}` : '' }).join('') || empty('ok', L('Tudo atualizado', 'Everything is up to date'), d.at ? L('Conferido ', 'Checked ') + ago(d.at) : '')}</div>
     ${d.items.length ? `<p class="note">${L('O parecer vem das novidades publicadas e dos erros registrados neste servidor. Ele ajuda a decidir, mas não garante o resultado.', 'The advice comes from the published release notes and the errors recorded on this server. It helps you decide but doesn’t guarantee the result.')}</p>` : ''}`);
   V.scrollTop = y; reveal();
-  act({...COMMON, notes: async (b, i) => {
+  clearTimeout(S.poll);
+  if (d.items.some(u => u.job?.state == 'running')) S.poll = setTimeout(() => S.page == 'updates' && !S.syncing && !engaged() && refresh(), 4000);
+  const bad = d.items.find(u => u.job?.state == 'failed' && S.asked?.has(u.id));
+  if (bad) { S.asked.delete(bad.id); toast(L('Não deu por aqui. Abrindo no Home Assistant…', 'It didn’t work here. Opening in Home Assistant…'), true); openHA(bad.id) }
+  act({...COMMON, ha: (b, i) => openHA(i), notes: async (b, i) => {
     b.disabled = true; const u = await attempt(() => api('notes', {id: i})); b.disabled = false;
     if (!u) return;
     const list = k => { let h = '', html = ''; for (const n of u.notes || []) { if (n.h != h) { html += `${h || html ? '</ul>' : ''}<p><b>${esc(n.h)}</b></p><ul class="nl">`; h = n.h } else if (!html) html = '<ul class="nl">'; html += `<li>${esc(n[k])}</li>` } return html && html + '</ul>' };

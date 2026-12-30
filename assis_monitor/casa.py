@@ -6,6 +6,7 @@ import os
 
 from aiohttp import ClientError, ClientTimeout, WSMsgType
 
+from conhecimento import clean
 from idioma import L
 
 TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
@@ -60,7 +61,13 @@ class House:
         except (ClientError, OSError, asyncio.TimeoutError) as e:
             raise Fail(L("O Home Assistant não respondeu.", "Home Assistant didn’t respond."), 502) from e
         if a.status >= 400:
-            raise Fail(L(f"O Home Assistant recusou o pedido ({a.status}).", f"Home Assistant refused the request ({a.status})."), 502)
+            try:   # o motivo vem no corpo da resposta
+                said = clean(json.loads(t)["message"], 400)
+            except (ValueError, KeyError, TypeError):
+                said = ""
+            e = Fail(L(f"O Home Assistant recusou o pedido ({a.status}).", f"Home Assistant refused the request ({a.status}).") + (f" {said}" if said else ""), 502)
+            e.said = said
+            raise e
         return t if raw else json.loads(t or "null")
 
     async def template(self, t):

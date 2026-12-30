@@ -1,3 +1,8 @@
+## 1.4.0
+- When an update fails, the reason given by Home Assistant is shown, and its own update window for that item opens.
+- Every update has an **Open in Home Assistant** button.
+- Em português: quando uma atualização falha, o app mostra o motivo e abre a janela de atualização do Home Assistant daquele item. O botão **Abrir no Home Assistant** está em todas.
+
 ## 1.3.0
 - Every screen has a refresh button at the top, with the hour, minute and second of the data shown.
 - Opening the app or a screen now reads the server again, instead of showing the last scheduled reading.
