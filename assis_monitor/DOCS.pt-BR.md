@@ -1,0 +1,45 @@
+# Assis Monitor
+
+Monitor leve do servidor do Home Assistant.
+
+[English](https://github.com/devmatheusassis/assis-monitor/blob/main/assis_monitor/DOCS.md)
+
+## Primeiros passos
+1. Inicie o app e abra.
+2. Ele vem em inglês: mude em **Settings → Language → Português (Brasil)**. Vale para todos que usam o app.
+3. Aceite **Mostrar na barra lateral**, ou ligue depois em **Ajustes**.
+4. A primeira análise leva cerca de um minuto. O que é normal e as causas ficam mais certos depois de um dia de medições.
+
+## Telas
+- **Visão geral:** o estado do servidor e o que fazer agora. Toque em um item para ver por que acontece e o botão que resolve. **Ocultar** tira o que não importa para você.
+- **Desempenho:** gráficos de 1 hora a 1 ano. Toque em um ponto para ver quem usava o servidor naquela hora. As faixas vermelhas marcam os picos.
+- **Problemas:** erros repetidos agrupados, com causa e solução, e os picos, travamentos e quedas de energia.
+- **Atualizar:** versão atual e nova, com um parecer.
+- **Registros:** Home Assistant, apps e sistema, inclusive de antes do último reinício.
+- **Backups:** fazer, conferir e apagar. Para restaurar, use a página do Home Assistant.
+- **Apps:** consumo de cada um, iniciar, parar e **Reiniciar se travar**.
+- **Sistema:** equipamento, sensores, o que ocupa o disco, banco do histórico e reinícios.
+
+## Parecer das atualizações
+| Parecer | Quando |
+|---|---|
+| **Atualize** | Traz correção de segurança, ou parece corrigir um erro registrado aqui |
+| **Tranquila** | Mudança pequena, sem aviso importante |
+| **Com cuidado** | Mudança grande, ou que pode exigir ajustes. Leia os avisos antes |
+| **Espere** | Versão de teste, ou versão mensal com menos de 3 dias |
+
+O parecer compara as novidades publicadas com os erros do seu servidor. Ele ajuda a decidir, mas não garante o resultado.
+
+## Avisos e limites
+Em **Ajustes**, escolha onde receber os avisos e os limites de processador, temperatura, memória e disco. Um pico de processamento só conta depois de 30 segundos acima do limite. O que já existia quando você instalou aparece na tela, sem aviso.
+
+## Como ele fica leve
+- O kernel é lido a cada 10 segundos. O consumo dos apps, a cada 2 minutos, um app por vez.
+- O histórico vai ao disco a cada 5 minutos, para poupar o SSD ou o cartão.
+- Percorrer o disco e analisar o banco só acontecem quando você pede.
+- Guarda 7 dias por minuto (3 dias para os apps) e até 1 ano por hora.
+
+## Bom saber
+- A causa de um pico vem de comparar quem usava o servidor com o normal de cada um. Quando não há certeza, o app avisa.
+- Sem sensor de temperatura, como em máquinas virtuais, ela fica em branco.
+- **CPU** é sempre o processador inteiro: 100% quer dizer todos os núcleos ocupados.

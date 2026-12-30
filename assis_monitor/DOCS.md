@@ -1,0 +1,46 @@
+# Assis Monitor
+
+Lightweight server monitor for Home Assistant.
+
+[Português](https://github.com/devmatheusassis/assis-monitor/blob/main/assis_monitor/DOCS.pt-BR.md)
+
+## Getting started
+1. Start the app and open it.
+2. Accept **Show in sidebar**, or turn it on later in **Settings**.
+3. The first analysis takes about a minute. Usual values and causes get better after a day of measurements.
+
+**Language:** English or Portuguese, in **Settings → Language**. It applies to everyone who uses the app.
+
+## Screens
+- **Overview:** the state of the server and what to do now. Tap an item to see why it happens and the button that solves it. **Hide** removes what doesn’t matter to you.
+- **Performance:** charts from 1 hour to 1 year. Tap a point to see who was using the server at that time. Red bands mark the spikes.
+- **Problems:** repeated errors grouped, with cause and solution, and the spikes, freezes and power cuts.
+- **Updates:** current and new version, with advice.
+- **Logs:** Home Assistant, apps and system, including before the last restart.
+- **Backups:** make, check and delete. To restore, use the Home Assistant page.
+- **Apps:** usage of each one, start, stop and **Restart if it crashes**.
+- **System:** hardware, sensors, what uses the disk, history database and restarts.
+
+## Update advice
+| Advice | When |
+|---|---|
+| **Update now** | Includes a security fix, or seems to fix an error recorded here |
+| **Safe** | Small change, with no important warnings |
+| **With care** | Big change, or one that may need adjustments. Read the warnings first |
+| **Wait** | Test version, or a monthly version released less than 3 days ago |
+
+The advice compares the published release notes with the errors on your server. It helps you decide but doesn’t guarantee the result.
+
+## Alerts and limits
+In **Settings**, choose where to receive alerts and the CPU, temperature, memory and disk limits. A CPU spike only counts after 30 seconds above the limit. What already existed when you installed the app shows on screen, without an alert.
+
+## How it stays light
+- The kernel is read every 10 seconds. App usage, every 2 minutes, one app at a time.
+- History is written to disk every 5 minutes, to spare the SSD or card.
+- Scanning the disk and analysing the database only happen when you ask.
+- Kept for 7 days by minute (3 days for apps) and up to 1 year by hour.
+
+## Good to know
+- The cause of a spike is found by comparing who was using the server with their usual. When it isn’t certain, the app says so.
+- Without a temperature sensor, as in virtual machines, the temperature stays blank.
+- **CPU** is always the whole processor: 100% means every core busy.

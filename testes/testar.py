@@ -1,0 +1,241 @@
+"""Testes do servidor, contra o simulador. Uso: python testes/testar.py"""
+import asyncio
+import json
+import tempfile
+import time
+
+from aiohttp import ClientSession
+
+import simular
+from simular import E
+
+N = 0
+
+
+def ok(cond, nome):
+    global N
+    assert cond, nome
+    N += 1
+
+
+async def ate(f, nome, s=15):
+    for _ in range(int(s * 10)):
+        if f():
+            return ok(True, nome)
+        await asyncio.sleep(0.1)
+    ok(False, nome)
+
+
+async def main():
+    with tempfile.TemporaryDirectory() as t:
+        mod, run, k = await simular.ligar(t)
+        app = run.app
+        import analise
+        import atualizacoes as at
+        import conhecimento as con
+        url = f"http://127.0.0.1:{run.addresses[0][1]}"
+        async with ClientSession(headers={"X-Assis": "1", "X-Remote-User-Display-Name": "Ana"}) as http:
+            async def api(rota, status=200, /, **d):
+                async with http.post(f"{url}/api/{rota}", json=d) as r:
+                    j = await r.json()
+                    assert r.status == status, (rota, d, r.status, j)
+                    return j
+
+            # acesso
+            async with http.post(f"{url}/api/state", json={}, headers={"X-Assis": "0"}) as r:
+                ok(r.status == 403, "sem cabeçalho não entra")
+            async with http.get(f"{url}/") as r:
+                ok("script-src 'self'" in r.headers["Content-Security-Policy"] and "__V__" not in await r.text(), "página")
+            async with http.get(f"{url}/../app.py") as r:
+                ok(r.status == 404, "fora da pasta web")
+            st = await api("state")
+            ok(st["settings"]["lang"] == "en" and st["limits"]["temp"] == 85, "inglês de fábrica e limite do processador")
+            await api("settings", 400, lang="xx")
+            ok((await api("settings", lang="pt"))["lang"] == "pt", "só idiomas que existem")
+            ok((await api("settings", cpu_max=5000))["cpu_max"] == 100, "limite inválido")
+            await api("settings", cpu_max=85)
+
+            # primeira análise
+            await ate(lambda: app["ups"] is not None and app["state"].get("backup") and app["state"].get("deep") and len(app["apps"]["rows"]) > 8, "tarefas do começo")
+            await ate(lambda: "logs" not in app["tasks"] and "updates" not in app["tasks"], "tarefas terminam")
+            await mod.updates(app)
+            app["cache"] = (0, [], [])
+            o = await api("overview")
+            ids = {f["id"].split("_")[0] for f in o["items"]}
+            ok(o["ready"] and {"crash", "sup", "backup", "entry", "repairs", "err", "up", "watchdog"} <= ids, f"achados {ids}")
+            ok(o["verdict"]["level"] == 2 and 30 < o["live"]["cpu"] < 50 and 60 < o["live"]["temp"] < 75, "medidas ao vivo")
+            ok(abs(o["live"]["mem"] - 58) < 1 and 300_000 < o["live"]["rx"] < 700_000, "memória e só a rede física")
+            ok(o["cpu"][0]["name"] == "Frigate" and 10 < o["cpu"][0]["v"] < 25, "uso real dos apps pelos contadores")
+            ok(E["max_juntos"] == 1, "mede um app por vez")
+            ok("nao-pode-vazar" not in json.dumps(app["state"]), "senha do backup não é guardada")
+            f = o["items"][0]
+            await api("action", do="hide", id=f["id"])
+            o = await api("overview")
+            ok(f["id"] not in [x["id"] for x in o["items"]] and [x["id"] for x in o["hidden"]] == [f["id"]], "ocultar")
+            await api("action", do="hide", id=f["id"], on=False)
+
+            # histórico
+            for span in (3600, 86400, 604800, 31536000):
+                h = await api("history", span=span)
+                ok(2 < len(h["rows"]) <= 400 and h["start"] < h["rows"][-1]["t"] <= h["end"], f"histórico de {span}")
+            h = await api("history", span=86400)
+            ok(max(r["cpux"] for r in h["rows"]) > 90 and len([e for e in h["events"] if e["kind"] == "cpu"]) == 2, "picos no gráfico")
+            ok("Frigate" in next(e for e in h["events"] if "Ronda" in e["why"])["why"], "causa do pico")
+            m = await api("moment", t=int(time.time()) - 5 * 3600 + 300, step=300)
+            ok(m["apps"][0]["name"] == "Frigate" and m["apps"][0]["cpu"] > 50, "quem usava naquela hora")
+
+            # erros
+            p = await api("problems", span="week")
+            e = {x["text"][:20]: x for x in p["errors"]}
+            tuya = next(x for x in p["errors"] if x["where"] == "tuya")
+            ok(tuya["update"]["sure"] and tuya["update"]["latest"] == "2026.12.4" and tuya["count"] == 64, "erro ligado à atualização que o corrige")
+            ok("segredo123" not in json.dumps(p) and "segredo123" not in json.dumps(await api("logs", src="ccab4aaf_frigate")), "senha não aparece")
+            ok(sum(x["where"] == "Frigate" for x in p["errors"]) == 1, "câmeras diferentes, mesmo erro")
+            ok(any("USB" in x["text"] for x in p["errors"]) and not any("audit" in x["text"] for x in e.values()), "kernel sem ruído")
+            simular.ERROS[0] = (*simular.ERROS[0][:3], 70, 1)
+            await mod.house(app)
+            ok(next(x for x in (await api("problems", span="week"))["errors"] if x["where"] == "tuya")["count"] == 70, "soma só a diferença")
+            simular.ERROS[0] = (*simular.ERROS[0][:3], 2, 1)
+            await mod.house(app)
+            ok(next(x for x in (await api("problems", span="week"))["errors"] if x["where"] == "tuya")["count"] in (70, 72), "contador zerado não soma tudo de novo")
+            ok(len((await api("trend", sig=tuya["sig"]))["hours"]) == 48, "tendência")
+            await api("action", do="hide_error", id=tuya["sig"])
+            ok(tuya["sig"] not in [x["sig"] for x in (await api("problems", span="week"))["errors"]], "ocultar erro")
+            await api("action", do="hide_error", id=tuya["sig"], on=False)
+            E["logs_hora"] = False
+            await mod.read_logs(app)
+            ok(True, "sistema antigo sem filtro de hora")
+            E["logs_hora"] = True
+
+            # atualizações
+            u = {x["name"]: x for x in (await api("updates"))["items"]}
+            ok({n: x["verdict"] for n, x in u.items()} == {"Home Assistant Core": "now", "Heat Pump": "now", "Solar Card": "ok", "Frigate": "care"}, "pareceres")
+            ok(u["Home Assistant Core"]["fixes"] >= 2 and u["Heat Pump"]["security"] and u["Frigate"]["breaking"], "leitura das novidades")
+            n = await api("notes", id="update.home_assistant_core_update")
+            txt = " ".join(x["t"] for x in n["notes"])
+            ok("ONVIF" in txt and "old thing" not in txt and "Beta only" not in txt and "https://" not in txt, "só as versões do intervalo")
+            v = E["github"]
+            await mod.updates(app)
+            ok(E["github"] == v, "novidades ficam guardadas")
+            await api("settings", online=False)
+            ok(not (await api("updates"))["online"], "GitHub desligado")
+            await api("settings", online=True)
+            ok(at.jump("1.2.3", "1.2.4") == "patch" and at.jump("v1.2", "2.0") == "major", "tamanho do salto")
+
+            # registros
+            l = (await api("logs", src="core"))["lines"]
+            ok(len(l) == 60 and l[0]["l"] == 3 and l[1]["l"] == 0, "registro com níveis")
+            await api("logs", 400, src="../../etc")
+            ok({"core", "host", "ccab4aaf_frigate"} <= {x["id"] for x in (await api("sources"))["items"]}, "origens")
+
+            # backups
+            b = await api("backups")
+            ok(len(b["items"]) == 3 and b["items"][0]["complete"] and not b["items"][2]["complete"], "backups")
+            await api("action", do="backup")
+            await api("action", 400, do="backup")
+            await ate(lambda: app["running"]["backup"]["state"] == "done", "backup termina")
+            for i in ("b1", "b9"):
+                await api("action", do="backup_delete", id=i)
+            simular.FEITOS.clear()
+            await mod.backups(app)
+            r = await api("action", 400, do="backup_delete", id="b2")
+            ok("único" in r["error"] and simular.APAGADOS == ["b1", "b9"], "não apaga o último backup completo")
+            await api("action", 404, do="backup_delete", id="zz")
+
+            # ações
+            feitas = lambda: [c[0] for c in E["chamadas"]]
+            await api("action", do="app_start", id="core_whisper")
+            await api("action", do="app_restart", id="a0d7b954_nodered")
+            await api("action", do="app_watchdog", id="a0d7b954_nodered", on=True)
+            ok({"/addons/core_whisper/start", "/addons/a0d7b954_nodered/restart", "/addons/a0d7b954_nodered/options"} <= set(feitas()), "controle dos apps")
+            await api("action", 400, do="app_stop", id="assis_monitor")
+            await api("action", 404, do="app_stop", id="../host")
+            E["check"] = False
+            r = await api("action", 400, do="core_restart")
+            ok("line 12" in r["error"] and "/core/restart" not in feitas(), "não reinicia com erro na configuração")
+            E["check"] = True
+            await api("action", do="core_restart")
+            await api("action", do="suggestion", id="s1")
+            await api("action", 404, do="suggestion", id="s2")
+            await api("action", do="reload_entry", id="e1")
+            await api("action", do="purge", days=5)
+            ok({"/core/restart", "/resolution/suggestion/s1", "homeassistant.reload_config_entry", "recorder.purge"} <= set(feitas()), "demais ações")
+            await api("action", 400, do="nada")
+            await api("action", do="update", id="update.solar_card_update")
+            await api("action", 400, do="update", id="update.frigate_update")
+            await ate(lambda: app["updates"].installing["update.solar_card_update"]["state"] != "running", "atualização termina", 30)
+            ok(app["updates"].installing["update.solar_card_update"]["state"] == "done" and ("update.install", {"entity_id": "update.solar_card_update"}) in E["chamadas"], "instala sem pedir backup a quem não faz")
+            E["falha"] = True
+            await api("action", do="update", id="update.heat_pump_update")
+            await ate(lambda: app["updates"].installing["update.heat_pump_update"]["state"] == "failed", "falha da atualização aparece", 30)
+            E["falha"] = False
+            a = (await api("activity"))["items"]
+            ok(any(x["user"] == "Ana" for x in a) and len(a) > 6, "atividade com o nome de quem fez")
+            ok((await api("system", sidebar=True))["sidebar"], "barra lateral")
+
+            # sistema
+            s = await api("server")
+            ok(s["hw"]["cpu"] == "Intel(R) N100" and s["hw"]["cores"] == 4 and len(s["hw"]["sensors"]) == 2, "equipamento")
+            ok((await api("disk"))["items"][0]["name"] == "Backups", "o que ocupa o disco")
+            x = await api("noisy")
+            ok(x["items"][0]["id"] == "sensor.tomada_bancada_potencia" and 1500 < sum(i["rate"] for i in x["items"]) < 2500, "entidades que mais gravam")
+            ok((await api("phones"))["items"] == ["mobile_app_celular_ana"], "celulares")
+            rel = (await api("report"))["text"]
+            ok("segredo123" not in rel and "192.168.0." not in rel and "2026.12" in rel, "relatório sem endereços nem senhas")
+
+            # avisos: uma vez por problema novo
+            app["born"] -= 3600
+            E["avisos"].clear()
+            await api("settings", notify="mobile_app_celular_ana", notify_level=3)
+            await mod.notify(app)
+            E["avisos"].clear()
+            E["disk"] = 95
+            await asyncio.sleep(2.5)
+            app["cache"] = (0, [], [])
+            await mod.notify(app)
+            await mod.notify(app)
+            ok(len(E["avisos"]) == 1 and E["avisos"][0][0] == "mobile_app_celular_ana", f"um aviso só {E['avisos']}")
+            E["disk"] = 40
+
+            # app que reiniciou, travada e pico
+            E["zerar"].add("a0d7b954_nodered")
+            await mod.apps(app)
+            ok(any(e["kind"] == "restart" for e in app["store"].events(time.time() - 60)), "contador zerado é app reiniciado")
+            app["tick"] = (time.time() - 600, app["tick"][1])
+            await mod.tick(app)
+            ok(not any(e["kind"] == "freeze" for e in app["store"].events(time.time() - 3600)), "acertar o relógio não é travamento")
+            app["tick"] = (time.time() - 600, app["tick"][1] - 600)
+            await mod.tick(app)
+            ok(any(e["kind"] == "freeze" for e in app["store"].events(time.time() - 3600)), "travamento")
+            w, lim = analise.Watch(), analise.limits(app)
+            row = lambda c: {"cpu": c, "temp": 60, "mem": 50, "busy": 1, "swap": 0, "wait": 0}
+            seq = [w.feed(i * 10, row(c), lim) for i, c in enumerate([20, 99, 20, 95, 97, 99, 96, 95, 80, 60, 60, 60, 60, 60, 60])]
+            ok(sum(len(b) for b, _ in seq) == 1 and [e["start"] for _, x in seq for e in x] == [30] and seq[-1][1] == [] and not w.open, "pico só depois de sustentado")
+
+            # Home Assistant fora do ar não derruba o app
+            E["core"] = False
+            await mod.pulse(app)
+            app["cache"] = (0, [], [])
+            ok((await api("overview"))["verdict"]["level"] == 3 or app["down"].get("core"), "Home Assistant fora do ar")
+            E["core"] = True
+            await mod.pulse(app)
+            ok("core" not in app["down"], "voltou")
+
+            # conhecimento
+            ok("***" in con.clean("mqtt://u:abc@h password=xyz token: qwe") and "abc" not in con.clean("mqtt://u:abc@h") and "xyz" not in con.clean("password=xyz"), "senhas mascaradas")
+            ok(con.signature("a", "m", "erro 12 em 10.0.0.1") == con.signature("a", "m", "erro 99 em 10.0.0.7"), "mesmo erro com números diferentes")
+            await api("settings", lang="en")
+            en = json.dumps(await api("overview"), ensure_ascii=False)
+            await api("settings", lang="pt")
+            ok("Update" in en, "análise em inglês")
+        await run.cleanup()
+
+        # religar: o histórico fica, e parar pelo Supervisor não é queda de energia
+        run2 = __import__("aiohttp").web.AppRunner(mod.make(), access_log=None)
+        await run2.setup()
+        ok(run2.app["store"].settings["lang"] == "pt" and len([e for e in run2.app["store"].events(0) if e["kind"] == "crash"]) == 1, "religado sem falsa queda")
+        await run2.cleanup()
+    print(f"{N} verificações, tudo certo")
+
+
+asyncio.run(main())

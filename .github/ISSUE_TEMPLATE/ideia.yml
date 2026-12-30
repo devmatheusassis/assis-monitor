@@ -1,0 +1,9 @@
+name: Idea · Ideia
+description: Suggest an improvement · Sugestão de melhoria
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: {label: "What problem does it solve? · Que problema isso resolve?"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: "How do you picture it? · Como você imagina?"}

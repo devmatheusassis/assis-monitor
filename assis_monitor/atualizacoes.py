@@ -1,0 +1,300 @@
+"""Atualizações: o que muda entre a versão instalada e a nova, e se isso resolve os erros registrados aqui."""
+import asyncio
+import json
+import logging
+import re
+import time
+
+from aiohttp import ClientError, ClientTimeout
+
+from idioma import L, join
+
+log = logging.getLogger("atualizacoes")
+GITHUB = re.compile(r"github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/|$)")
+FIX = re.compile(r"\b(fix(e[sd]|ing)?|bug ?fix(es)?|resolve[sd]?|correct(s|ed)?|prevent(s)?|avoid(s)?|handle(s)?|repair(s|ed)?|crash(es)?|leak|regression|revert(s|ed)?|corrige|corrigido|conserta|correção)\b", re.I)
+SECURITY = re.compile(r"\bsecurity\b(?! (camera|system|panel|alarm|card|devices?))|vulnerab|\bCVE-\d|\bGHSA-|\bXSS\b|segurança crítica", re.I)
+BREAK = re.compile(r"breaking.?change|\bbreaking\b|backwards?.incompatible|no longer (supports?|works?)|⚠|🚨|migration required|must (be )?(migrate|reconfigur)|minimum (required )?(home assistant|ha) version|mudança incompatível", re.I)
+STOP = set("""the and for with from that this when not are was has have been into home assistant error errors failed failure failing update updating updated fix fixes fixed while during after before other some integration
+component components custom none true false unexpected exception could cannot unable using used does more than only also over line file data device devices sensor entity entities config configuration setup set get while return value values type int str list bump docs""".split())
+CORE_IDS = {"home_assistant_core_update": "core", "home_assistant_operating_system_update": "os", "home_assistant_supervisor_update": "supervisor"}
+REPOS = {"core": "home-assistant/core", "os": "home-assistant/operating-system", "supervisor": "home-assistant/supervisor"}
+QUERY = """{% set ns=namespace(l=[]) %}{% for s in states.update %}{% set a=s.attributes %}{% set ns.l = ns.l + [{'id':s.entity_id,'on':s.state=='on','name':a.get('title') or a.get('friendly_name') or s.name,
+'installed':a.get('installed_version'),'latest':a.get('latest_version'),'url':a.get('release_url'),'busy':a.get('in_progress'),'pct':a.get('update_percentage'),'features':a.get('supported_features',0)|int(0),
+'skipped':a.get('skipped_version'),'picture':a.get('entity_picture')}] %}{% endfor %}{{ ns.l|to_json }}"""
+
+
+def version(v):
+    m = re.match(r"^[vV]?(\d+(?:\.\d+)*)(.*)$", str(v or "").strip())
+    return (tuple(int(x) for x in m[1].split(".")), m[2]) if m and len(m[1]) < 24 else None
+
+
+def beta(v):
+    p = version(v)
+    return bool(p and re.search(r"(a|b|rc|beta|alpha|dev)\d*", p[1], re.I))
+
+
+def between(v, old, new):
+    a, b, c = version(v), version(old), version(new)
+    return bool(a and b and c and b[0] < a[0] <= c[0] and (not beta(v) or beta(new)))
+
+
+def tidy(line):
+    line = re.sub(r"<!--.*?-->|<[^>]{1,300}>", "", line)
+    line = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", line)
+    line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line)
+    line = re.sub(r"\s*\(\[?@[\w-]+\]?\s*-\s*\[?#\d+\]?\)|\s*\(\[?#\d+\]?\)|\s*\bby @\S+( in \S+)?|https?://\S+", "", line)
+    line = re.sub(r"\[([\w .:#@-]+)\]", r"\1", line)
+    return re.sub(r"[*`]{1,3}|(?<!\w)_{1,2}(?=\w)|(?<=\w)_{1,2}(?!\w)", "", line).strip(" -•*+\t").strip()
+
+
+def lines_of(text):
+    out, head = [], ""
+    for raw in (text or "").splitlines()[:1500]:
+        s = raw.strip()
+        if s.startswith("#"):
+            head = tidy(s.lstrip("# "))
+            continue
+        t = tidy(s)
+        if len(t) > 3 and not re.fullmatch(r"[-=|: ]+", t) and not re.match(r"^\[[^\]]+\]:", s):
+            out.append({"t": t[:300], "h": head[:60]})
+    return out[:600]
+
+
+def words(s):
+    return {w for w in re.findall(r"[a-z][a-z_]{3,}", s.lower()) if w not in STOP}
+
+
+def domain_of(err):
+    """Integração de onde veio o erro, ou None."""
+    m = re.search(r"(?:homeassistant\.components|custom_components)\.(\w+)", err["module"] or "")
+    return m[1] if m else None
+
+
+def is_custom(err):
+    return "custom_components." in (err["module"] or "")
+
+
+def mentions(line, domain):
+    d = re.escape(domain).replace("_", "[ _-]?")
+    return bool(re.search(rf"\b{d}\b", line, re.I))
+
+
+def slugs(u):
+    """Nomes pelos quais esta atualização pode ser reconhecida nos erros."""
+    repo = GITHUB.search(u.get("url") or "")
+    names = {u["id"].split(".", 1)[1], u["name"], repo[1].split("/")[1] if repo else ""}
+    norm = lambda s: re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+    return {re.sub(r"_(update|atualizacao|integration|component)(_\d+)?$|^(ha|hass|homeassistant)_", "", norm(n)) for n in names if n}
+
+
+def solves(u, notes, errors):
+    """Erros daqui que as novidades citam. Só afirma o que uma linha das novidades sustenta."""
+    out = []
+    for e in errors:
+        dom, words_e = domain_of(e), words(e["text"])
+        if u["kind"] == "core":
+            if not dom or is_custom(e):
+                continue
+            cand = [n for n in notes if mentions(n["t"], dom)]
+        elif u["kind"] == "addon":
+            if e["source"] != u.get("slug"):
+                continue
+            cand = notes
+        elif u["kind"] == "custom":
+            if not is_custom(e) or not dom or dom not in slugs(u):
+                continue
+            cand = notes
+        elif u["kind"] in ("os", "supervisor"):
+            if e["source"] != {"os": "host"}.get(u["kind"], u["kind"]):
+                continue
+            cand = notes
+        else:
+            continue
+        best = None
+        for n in cand:
+            if not FIX.search(n["t"]) and not FIX.search(n["h"]):
+                continue
+            common = (words_e & words(n["t"])) - ({dom} if dom else set())
+            score = len(common)
+            if u["kind"] != "core" and not score:
+                continue
+            if best is None or score > best[0]:
+                best = (score, n["t"])
+        if best:
+            out.append({"sig": e["sig"], "error": e["text"][:220], "count": e["day"] or e["count"], "line": best[1], "sure": best[0] >= 2, "domain": dom or e["source"]})
+    return sorted(out, key=lambda x: (not x["sure"], -x["count"]))[:12]
+
+
+def jump(old, new):
+    a, b = version(old), version(new)
+    if not a or not b:
+        return None
+    x, y = (a[0] + (0, 0, 0))[:3], (b[0] + (0, 0, 0))[:3]
+    return "major" if x[0] != y[0] else "minor" if x[1] != y[1] else "patch"
+
+
+def review(u, notes, errors, published=None):
+    """Parecer: atualizar já, pode atualizar, atualizar com cuidado ou esperar."""
+    ls = notes or []
+    fixes, sec, brk = [n["t"] for n in ls if FIX.search(n["t"])], [n["t"] for n in ls if SECURITY.search(n["t"])], [n["t"] for n in ls if BREAK.search(n["t"]) or BREAK.search(n["h"])]
+    sol, j = solves(u, ls, errors), jump(u["installed"], u["latest"])
+    if u["kind"] == "core" and j != "patch":   # no Core o ano muda sem significado; a versão mensal é que traz mudanças
+        j = "monthly"
+    fresh = published and time.time() - published < 3 * 86400
+    sure = [s for s in sol if s["sure"]]
+    if beta(u["latest"]):
+        verdict, why = "wait", L("É uma versão de teste.", "It’s a test version.")
+    elif sec:
+        verdict, why = "now", L("Traz correção de segurança.", "Includes a security fix.")
+    elif sure and not brk:
+        n = len(sure)
+        verdict, why = "now", L(f"Parece corrigir {'um erro que acontece' if n == 1 else f'{n} erros que acontecem'} aqui.", f"Seems to fix {'an error' if n == 1 else f'{n} errors'} happening here.")
+    elif j == "monthly" and fresh:
+        verdict, why = "wait", L("Versão mensal com menos de 3 dias. As primeiras correções costumam sair logo.", "Monthly version less than 3 days old. The first fixes usually come soon after.")
+    elif brk or j in ("major", "monthly"):
+        verdict, why = "care", L("Traz mudanças que podem exigir ajustes. Leia os avisos antes.", "Has changes that may need adjustments. Read the warnings first.") if brk else L("É uma mudança grande de versão. Leia as novidades antes.", "It’s a big version change. Read the release notes first.")
+    elif not ls:
+        verdict, why = "ok", L("As novidades não foram publicadas ou não pude ler. Com backup, o risco é baixo.", "The release notes weren’t published or I couldn’t read them. With a backup, the risk is low.")
+    else:
+        verdict, why = "ok", L("Atualização pequena, sem aviso de mudança importante.", "Small update, with no warning of important changes.")
+    return {"verdict": verdict, "why": why, "jump": j, "fixes": len(fixes), "fix_lines": fixes[:60], "security": sec[:10], "breaking": brk[:20], "solves": sol, "read": bool(ls), "published": published}
+
+
+class Updates:
+    def __init__(self, app):
+        self.app, self.items, self.at, self.installing = app, None, 0, {}
+
+    async def refresh(self):
+        h = self.app["house"]
+        rows = await h.template(QUERY)
+        addons = {a["slug"]: a for a in self.app["state"].get("addons") or []}
+        for u in rows:
+            obj = u["id"].split(".", 1)[1]
+            pic = re.search(r"/addons/([\w-]+)/", u.pop("picture") or "")
+            u["kind"] = next((k for i, k in CORE_IDS.items() if obj == i), None)
+            if not u["kind"] and pic:
+                u["kind"], u["slug"] = "addon", pic[1]
+            if not u["kind"]:
+                same = [a for a in addons.values() if a.get("version") == u["installed"] and a.get("name") == u["name"]]
+                u["kind"], u["slug"] = ("addon", same[0]["slug"]) if same else ("custom", None)
+            u["name"] = re.sub(r"\s+(update|atualização)$", "", u["name"], flags=re.I)
+        self.items, self.at = rows, time.time()
+
+    def pending(self):
+        return [u for u in self.items or [] if u["on"]]
+
+    async def github(self, repo):
+        """Versões publicadas de um repositório. Uma consulta por versão nova: o limite do GitHub é de 60 por hora."""
+        try:
+            async with self.app["http"].get(f"{self.app['github']}/repos/{repo}/releases?per_page=40", headers={"Accept": "application/vnd.github+json", "User-Agent": "assis-monitor"}, timeout=ClientTimeout(total=40)) as a:
+                if a.status != 200:
+                    return None
+                raw = await a.content.read(8_000_000)
+                while len(raw) < 8_000_000 and (more := await a.content.read(8_000_000)):
+                    raw += more
+                d = await asyncio.to_thread(json.loads, raw)
+                return [{"tag": r.get("tag_name") or "", "body": r.get("body") or "", "at": r.get("published_at") or ""} for r in d if not r.get("draft")]
+        except (ClientError, OSError, asyncio.TimeoutError, ValueError) as e:
+            log.info("GitHub: %s", type(e).__name__)
+            return None
+
+    async def fetch(self, u):
+        """Novidades de uma atualização: {lines, published}. None quando não deu para ler agora."""
+        repo = REPOS.get(u["kind"]) or ((m := GITHUB.search(u.get("url") or "")) and m[1])
+        ws = u["features"] & 16 and u["kind"] not in ("os", "core", "supervisor")
+        text, at, tried = "", None, False
+        if u["kind"] != "addon" and repo and version(u["installed"]) and self.app["store"].settings["online"]:
+            rs = await self.github(repo)
+            tried = rs is None
+            mine = [r for r in rs or [] if between(r["tag"], u["installed"], u["latest"])]
+            text = "\n".join(f"# {r['tag']}\n{r['body']}" for r in mine)
+            if mine:
+                at = time_of(max(r["at"] for r in mine))
+        if not text and ws:
+            r = (await self.app["house"].ws({"type": "update/release_notes", "entity_id": u["id"]}))[0]
+            text = r if isinstance(r, str) else ""
+        if not text and tried:
+            return None
+        return {"lines": await asyncio.to_thread(lines_of, text), "published": at}
+
+    def key(self, u):
+        return f"notes:{u['id']}:{u['installed']}:{u['latest']}"
+
+    async def load(self, u, force=False):
+        s = self.app["store"]
+        old = s.get(self.key(u))
+        if old and not force:
+            return old
+        new = await self.fetch(u)
+        if new:
+            s.put(self.key(u), new)
+        return new or old
+
+    async def background(self, limit=6):
+        s = self.app["store"]
+        for u in [u for u in self.pending() if not s.get(self.key(u))][:limit]:
+            await self.load(u)
+        keep = {self.key(u) for u in self.pending()}
+        for r in s.q("SELECT k FROM kv WHERE k LIKE 'notes:%'"):
+            if self.items and r["k"] not in keep:
+                s.run("DELETE FROM kv WHERE k=?", r["k"])
+
+    def view(self, full=None):
+        """Lista para a tela. O texto das novidades só vai quando pedido."""
+        s, out = self.app["store"], []
+        errors = s.errors(time.time() - 7 * 86400)
+        for u in self.pending():
+            n = s.get(self.key(u))
+            r = review(u, n["lines"] if n else [], errors, n and n["published"])
+            job = self.installing.get(u["id"])
+            u2 = {**{k: u.get(k) for k in ("id", "name", "kind", "slug", "installed", "latest", "url", "busy", "pct", "skipped")}, "backup": bool(u["features"] & 8), "can": bool(u["features"] & 1), **r, "job": job}
+            if full == u["id"]:
+                u2["notes"] = n["lines"] if n else []
+            else:
+                u2["fix_lines"] = u2["fix_lines"][:3]
+            out.append(u2)
+        rank = {"now": 0, "ok": 1, "care": 2, "wait": 3}
+        kind = {"os": 0, "core": 1, "supervisor": 0, "addon": 2, "custom": 3}
+        return sorted(out, key=lambda x: (rank[x["verdict"]], kind[x["kind"]], x["name"].lower()))
+
+    async def install(self, u, user):
+        """Instala pela própria ação do Home Assistant, com backup quando ela oferece."""
+        body = {"entity_id": u["id"], **({"backup": True} if u["features"] & 8 else {})}
+        job = self.installing[u["id"]] = {"state": "running", "at": int(time.time())}
+        self.app["store"].activity(user, "atualizou", f"{u['name']} {u['installed']} → {u['latest']}")
+        try:
+            await self.app["house"].core("POST", "services/update/install", body, timeout=3600)
+        except Exception as e:   # ao atualizar o Core a conexão cai no meio: quem decide é a versão instalada
+            job["error"] = str(e)
+        for _ in range(60):
+            try:
+                rows = await self.app["house"].template(QUERY)
+                now = next((x for x in rows if x["id"] == u["id"]), None)
+                if now and now["installed"] == u["latest"]:
+                    job.pop("error", None)
+                    job["state"] = "done"
+                    break
+                if now and not now["busy"] and job.get("error") and u["kind"] not in ("core", "os", "supervisor"):
+                    break
+            except Exception:
+                pass
+            await asyncio.sleep(self.app["pause"])
+        if job["state"] != "done":
+            job["state"] = "failed"
+            job.setdefault("error", L("A versão não mudou. Veja o registro do Supervisor.", "The version didn’t change. Check the Supervisor log."))
+        try:
+            await self.refresh()
+        except Exception:
+            pass
+
+
+def time_of(iso):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def summary(items):
+    return join([u["name"] for u in items[:3]] + ([L(f"mais {len(items) - 3}", f"{len(items) - 3} more")] if len(items) > 3 else []))

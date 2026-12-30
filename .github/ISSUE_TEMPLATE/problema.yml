@@ -1,0 +1,17 @@
+name: Problem · Problema
+description: Something doesn’t work as it should · Algo não funciona como deveria
+labels: [bug]
+body:
+  - type: markdown
+    attributes: {value: "**Don’t include passwords, addresses or the names of your devices.** This report is public.\n\n**Não envie senhas, endereços nem os nomes dos seus aparelhos.** Este relato é público."}
+  - type: textarea
+    attributes: {label: What happened · O que aconteceu, description: What you did and what you expected · O que você fez e o que esperava ver}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Assis Monitor version · Versão do Assis Monitor, placeholder: 1.0.0}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Home Assistant version and hardware · Versão do Home Assistant e equipamento, placeholder: "2026.12, mini PC"}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: App log · Registro do app, description: "Assis Monitor page, Log tab. Remove names and addresses. · Página do Assis Monitor, aba Registro. Apague nomes e endereços."}

@@ -1,0 +1,37 @@
+name: Testes
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+jobs:
+  servidor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install "aiohttp==3.*" pyflakes
+      - run: python -m pyflakes assis_monitor/*.py testes/*.py arte/*.py
+      - run: python testes/testar.py
+      - name: Mesma versão em todos os arquivos
+        run: |
+          grep -q "^## $(sed -n 's/^version: "\(.*\)"/\1/p' assis_monitor/config.yaml)$" assis_monitor/CHANGELOG.md
+  tela:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: {aparelho: [pc, celular, ingles, ingles-celular]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: pip install "aiohttp==3.*"
+      - run: npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: node testes/tela.js ${{ matrix.aparelho }}
+  imagem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t assis-monitor assis_monitor
+      - run: docker run --rm assis-monitor sh -c "cd /app && python -c 'import app'"

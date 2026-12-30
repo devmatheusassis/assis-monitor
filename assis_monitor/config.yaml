@@ -1,0 +1,24 @@
+name: Assis Monitor
+version: "1.0.0"
+slug: assis_monitor
+description: Lightweight server monitor that explains problems, causes and what to do
+url: https://github.com/devmatheusassis/assis-monitor
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+ingress: true
+ingress_port: 0          # porta livre escolhida pelo Supervisor, por causa da rede do servidor
+ingress_stream: true
+host_network: true       # só para medir o tráfego das placas de rede; o app não abre porta na rede de casa
+panel_icon: mdi:monitor-dashboard
+panel_title: Assis Monitor
+panel_admin: true
+hassio_api: true
+hassio_role: manager
+homeassistant_api: true
+map:
+  - type: homeassistant_config   # só leitura: tamanho e análise do banco de dados
+    read_only: true
+    path: /homeassistant
+options: {}
+schema: {}
