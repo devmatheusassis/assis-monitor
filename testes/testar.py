@@ -286,6 +286,22 @@ async def main():
             await mod.pulse(app)
             ok("core" not in app["down"], "voltou")
 
+            # Supervisor pelo socket do app; sem ele, pela rede
+            import casa
+            from aiohttp import web
+            ok(casa.supervisor_connector() is None, "sem socket, usa a rede")
+            with tempfile.TemporaryDirectory() as tmp:
+                srv = web.Application()
+                srv.router.add_get("/addons/self/info", lambda q: web.json_response({"result": "ok", "data": {"slug": "pelo-socket"}}))
+                rs = web.AppRunner(srv)
+                await rs.setup()
+                await web.UnixSite(rs, tmp + "/s.sock").start()
+                antes, casa.SOCKET, casa.SUPERVISOR = (casa.SOCKET, casa.SUPERVISOR), tmp + "/s.sock", "http://supervisor"
+                async with ClientSession(connector=casa.supervisor_connector()) as sup:
+                    ok((await casa.House(sup).get("/addons/self/info"))["slug"] == "pelo-socket", "fala com o Supervisor pelo socket")
+                casa.SOCKET, casa.SUPERVISOR = antes
+                await rs.cleanup()
+
             # conhecimento
             ok("***" in con.clean("mqtt://u:abc@h password=xyz token: qwe") and "abc" not in con.clean("mqtt://u:abc@h") and "xyz" not in con.clean("password=xyz"), "senhas mascaradas")
             ok(con.signature("a", "m", "erro 12 em 10.0.0.1") == con.signature("a", "m", "erro 99 em 10.0.0.7"), "mesmo erro com números diferentes")

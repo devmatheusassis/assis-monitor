@@ -4,14 +4,20 @@ import json
 import logging
 import os
 
-from aiohttp import ClientError, ClientTimeout, WSMsgType
+from aiohttp import ClientError, ClientTimeout, UnixConnector, WSMsgType
 
 from conhecimento import clean
 from idioma import L
 
 TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 SUPERVISOR = os.environ.get("AM_SUPERVISOR", "http://supervisor")
+SOCKET = "" if "AM_SUPERVISOR" in os.environ else os.environ.get("SUPERVISOR_SOCKET", "")
 log = logging.getLogger("casa")
+
+
+def supervisor_connector():
+    """Caminho até o Supervisor: o socket do app ou, em versões antigas, a rede."""
+    return UnixConnector(path=SOCKET) if SOCKET and os.path.exists(SOCKET) else None
 
 
 class Fail(Exception):

@@ -17,7 +17,7 @@ import analise
 import idioma
 from atualizacoes import Updates, before, time_of
 from banco import DEFAULTS, Store
-from casa import Fail, House
+from casa import Fail, House, supervisor_connector
 from coleta import Host
 from conhecimento import HOST_KEYS, clean, level_of, match, signature
 from idioma import L, size
@@ -869,9 +869,15 @@ async def guard(q, handler):
         return web.json_response({"error": L("Pedido inválido.", "Invalid request.")}, status=400)
 
 
+async def supervisor_session(app):
+    app["sup"] = ClientSession(connector=supervisor_connector(), timeout=ClientTimeout(total=60))
+    yield
+    await app["sup"].close()
+
+
 async def life(app):
     app["http"] = ClientSession(timeout=ClientTimeout(total=60))
-    app["house"] = House(app["http"])
+    app["house"] = House(app["sup"])
     try:
         app["self"] = (await app["house"].get("/addons/self/info")).get("slug") or ""
     except Fail:
@@ -902,14 +908,14 @@ def make():
     app["day"], app["hour"] = app["store"].stats(86400), app["store"].stats(3600)
     app.add_routes(r)
     app.router.add_static("/", HERE / "web")
-    app.cleanup_ctx.append(life)
+    app.cleanup_ctx.extend((supervisor_session, life))
     return app
 
 
 async def address():
     """Na rede do servidor o app só escuta no endereço interno do Home Assistant, invisível para a rede de casa."""
     from casa import SUPERVISOR, TOKEN
-    async with ClientSession() as http:
+    async with ClientSession(connector=supervisor_connector()) as http:
         for _ in range(30):
             try:
                 async with http.get(SUPERVISOR + "/addons/self/info", headers={"Authorization": f"Bearer {TOKEN}"}, timeout=ClientTimeout(total=10)) as a:

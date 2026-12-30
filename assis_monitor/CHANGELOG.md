@@ -1,3 +1,7 @@
+## 1.4.1
+- The app now talks to the Supervisor through its own socket, replacing the network access that will be removed.
+- Em português: o app agora fala com o Supervisor pelo socket próprio, no lugar do acesso pela rede, que será removido.
+
 ## 1.4.0
 - When an update fails, the reason given by Home Assistant is shown, and its own update window for that item opens.
 - Every update has an **Open in Home Assistant** button.
