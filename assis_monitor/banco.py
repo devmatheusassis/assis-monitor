@@ -8,7 +8,7 @@ COLS = ("cpu", "cpux", "temp", "tempx", "mem", "swap", "load", "busy", "rd", "wr
 PEAK = {"cpux", "tempx"}
 APP = ("cpu", "mem", "rx", "tx", "rd", "wr")
 MINUTES, APPS, YEAR = 7 * 86400, 3 * 86400, 400 * 86400
-DEFAULTS = {"lang": "en", "theme": "grafite", "cpu_max": 85, "temp_max": 0, "mem_max": 90, "disk_max": 85, "notify": "ha", "notify_level": 3, "online": True, "translate": "notes"}
+DEFAULTS = {"lang": "en", "theme": "grafite", "cpu_max": 85, "temp_max": 0, "mem_max": 90, "disk_max": 85, "notify": "ha", "notify_level": 3, "online": True, "translate": "notes", "entity": False}
 
 
 class Store:

@@ -4,7 +4,7 @@
 
 ## O que o app acessa
 - **Supervisor, com o papel `manager`:** lê o estado, o consumo e os registros do servidor e dos apps. Também inicia, para, atualiza e reinicia, só quando você pede e confirma. É uma permissão ampla: instale só se confiar no app.
-- **API do Home Assistant:** erros, integrações, reparos, backups e atualizações, envio de avisos e as ações que você confirma.
+- **API do Home Assistant:** erros, integrações, reparos, backups e atualizações, envio de avisos e as ações que você confirma. Se você ligar **Ajustes → Mostrar em uma entidade**, os problemas encontrados vão para uma entidade que qualquer usuário do Home Assistant pode ler, sem senhas, endereços de rede nem e-mails.
 - **Pasta de configuração, só leitura:** apenas o tamanho do banco do histórico e, quando você pede, quais entidades mais gravam.
 - **Rede do servidor:** usada só para medir o tráfego das placas de rede. O app escuta no endereço interno do Home Assistant e não abre porta na rede da sua casa.
 - **Internet:** baixa as novidades públicas das versões no GitHub, que vê o seu endereço IP e quais projetos foram consultados. Nenhum dado do seu servidor é enviado. Para desligar: **Ajustes → Ler novidades no GitHub**.

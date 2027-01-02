@@ -4,7 +4,7 @@
 
 ## What the app accesses
 - **Supervisor, with the `manager` role:** reads the state, usage and logs of the server and the apps. It also starts, stops, updates and restarts, only when you ask and confirm. This is a broad permission: install it only if you trust the app.
-- **Home Assistant API:** errors, integrations, repairs, backups and updates, sending alerts and the actions you confirm.
+- **Home Assistant API:** errors, integrations, repairs, backups and updates, sending alerts and the actions you confirm. If you turn on **Settings → Show in an entity**, the problems found go to an entity that any Home Assistant user can read, without passwords, network addresses or emails.
 - **Configuration folder, read-only:** only the size of the history database and, when you ask, which entities write the most.
 - **Server network:** used only to measure traffic on the network cards. The app listens on the internal Home Assistant address and opens no port on your home network.
 - **Internet:** downloads public release notes from GitHub, which sees your IP address and which projects were looked up. No data about your server is sent. Turn it off in **Settings → Read release notes from GitHub**.

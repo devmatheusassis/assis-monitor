@@ -73,7 +73,12 @@ class Translator:
             async with a["http"].post(a["tradutor"] + "/translate_a/single?client=gtx&sl=auto&tl=pt-BR&dt=t", data={"q": "\n".join(lines)}, headers={"User-Agent": "Mozilla/5.0"}, allow_redirects=False, timeout=ClientTimeout(total=15)) as r:
                 if r.status != 200:
                     raise ValueError(f"resposta {r.status}")
-                d = json.loads(await r.content.read(2_000_000))
+                buf = bytearray()
+                async for c in r.content.iter_chunked(65536):   # a resposta chega em pedaços
+                    buf += c
+                    if len(buf) > 2_000_000:
+                        raise ValueError("resposta grande demais")
+                d = json.loads(buf)
                 out = "".join(x[0] or "" for x in d[0] if x).split("\n")
                 self.refused = False
                 return [x.strip() for x in out] if len(out) == len(lines) else []

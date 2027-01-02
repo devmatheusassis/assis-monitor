@@ -1,3 +1,9 @@
+## 1.4.2
+- A backup still running is no longer reported as failed. Real failures still alert.
+- New option in **Settings → Alerts → Show in an entity**: the problems appear in `sensor.assis_monitor_problemas`, for dashboards and automations. Off by default.
+- Translation no longer stops when the translator’s answer arrives in parts.
+- Em português: um backup em andamento não aparece mais como falha. A opção **Ajustes → Avisos → Mostrar em uma entidade** leva os problemas para painéis e automações, e vem desligada. A tradução não para mais quando a resposta chega em partes.
+
 ## 1.4.1
 - The app now talks to the Supervisor through its own socket, replacing the network access that will be removed.
 - Em português: o app agora fala com o Supervisor pelo socket próprio, no lugar do acesso pela rede, que será removido.

@@ -227,6 +227,15 @@ def clean(s, limit=600):
     return s if len(s) <= limit else s[:limit] + "…"
 
 
+PUBLIC = re.compile(r"""\w+://[^\s"'<>]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b|(?<![\w:])(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*|(?<![\w:])(?:[0-9a-f]{1,4}:)*:(?:[0-9a-f]{1,4}:)*[0-9a-f]{1,4}(?![\w:])|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|app|cloud|br|pt|local|lan|home|internal)\b(?::\d+)?|(?<![\w.])(?=[a-z+/=-]*\d)[a-z0-9+/=-]{32,}""", re.I)
+
+
+def public(s, limit=300):
+    """Para textos que qualquer usuário do Home Assistant pode ler: sem senhas, endereços nem e-mails."""
+    s = PUBLIC.sub("***", clean(s, 4000))
+    return s if len(s) <= limit else s[:limit - 1].rstrip() + "…"
+
+
 def level_of(line):
     """3 erro, 2 aviso, 0 nada."""
     m = LEVEL.search(line[:200])

@@ -43,6 +43,17 @@ O parecer compara as novidades publicadas com os erros do seu servidor. Ele ajud
 ## Avisos e limites
 Em **Ajustes**, escolha onde receber os avisos e os limites de processador, temperatura, memória e disco. Um pico de processamento só conta depois de 30 segundos acima do limite. O que já existia quando você instalou aparece na tela, sem aviso.
 
+### Problemas em uma entidade
+**Ajustes → Avisos → Mostrar em uma entidade** cria a `sensor.assis_monitor_problemas`. A opção vem desligada. O estado é a quantidade de problemas, no mesmo nível dos avisos e sem os ocultos.
+
+| Atributo | Conteúdo |
+|---|---|
+| `versao` | Versão do app |
+| `atualizado_em` | Última atualização, renovada pelo menos a cada 20 minutos. Se for mais antiga, o app está parado |
+| `problemas` | Até 20 itens com `id`, `nivel` (2 atenção, 3 importante), `titulo`, `detalhe`, `fazer` e `desde` |
+
+Qualquer usuário do Home Assistant pode ler. Senhas, endereços de rede e e-mails são retirados, mas os nomes de apps e integrações ficam. Nos 10 minutos depois de o app iniciar, só aparecem os problemas que ele já conhecia.
+
 ## Como ele fica leve
 - O kernel é lido a cada 10 segundos. O consumo dos apps, a cada 2 minutos, um app por vez.
 - Com o app aberto, o que está na tela é relido cerca de uma vez por minuto. Fechado, volta ao ritmo mais lento.

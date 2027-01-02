@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 import warnings
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
@@ -19,7 +19,7 @@ from atualizacoes import Updates, before, time_of
 from banco import DEFAULTS, Store
 from casa import Fail, House, supervisor_connector
 from coleta import Host
-from conhecimento import HOST_KEYS, clean, level_of, match, signature
+from conhecimento import HOST_KEYS, clean, level_of, match, public, signature
 from idioma import L, size
 from traducao import Translator
 
@@ -349,6 +349,46 @@ async def notify(app):
     s.put("sent", sent)
 
 
+ENTITY = "sensor.assis_monitor_problemas"
+
+
+async def publish(app):
+    """Se ligado em Ajustes, mostra os problemas em uma entidade, para usar em painéis e automações."""
+    s, now = app["store"], time.time()
+    if not s.settings["entity"]:
+        return
+    early, hidden, seen = now - app["born"] < 600, s.get("hidden") or {}, s.get("seen") or {}
+    known = set(seen)
+    items = [f for f in await asyncio.to_thread(analise.findings, app) if f["level"] >= s.settings["notify_level"] and f["id"] not in hidden]
+    if early:   # logo depois de ligar muita coisa ainda está voltando: só o que já era conhecido
+        items = [f for f in items if f["id"] in seen]
+    for f in items:
+        seen[f["id"]] = [seen.get(f["id"], [f["when"] or now])[0], now]
+    fresh = {k: v for k, v in seen.items() if now - v[1] < 3600 or early}
+    iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+    rows = [{"id": f["id"], "nivel": f["level"], "titulo": public(f["title"], 160), "detalhe": public(f["why"]), "fazer": public(f["do"]), "desde": iso(seen[f["id"]][0])} for f in items[:20]]
+    while len(json.dumps(rows, ensure_ascii=False).encode()) > 14000:   # o Home Assistant não guarda atributos acima de 16 KB
+        rows.pop()
+    old = app["entity"]
+    if not old or old[1:] != (len(items), rows) or now - old[0] > 900:   # conteúdo igual não gera gravação nova no histórico
+        old = (now, len(items), rows)
+    if old is not app["entity"] or set(fresh) != known:   # sem mudança, não gasta o disco
+        s.put("seen", fresh)
+    await app["house"].core("POST", "states/" + ENTITY, {"state": str(len(items)), "attributes": {"friendly_name": L("Assis Monitor: problemas", "Assis Monitor: problems"), "icon": "mdi:monitor-eye", "versao": VERSION, "atualizado_em": iso(old[0]), "problemas": rows}})
+    if s.settings["entity"]:
+        app["entity"] = old
+    else:   # desligada enquanto era enviada
+        await unpublish(app)
+
+
+async def unpublish(app):
+    app["entity"] = None
+    try:
+        await app["house"].core("DELETE", "states/" + ENTITY)
+    except Fail as e:
+        log.info("Entidade não removida: %s", e)
+
+
 async def tidy(app):
     await asyncio.to_thread(app["store"].tidy, time.time())
 
@@ -359,7 +399,7 @@ async def save(app):
 
 
 # (nome, tarefa, intervalo em segundos, espera inicial)
-PLAN = (("info", info, 300, 0), ("pulse", pulse, 120, 5), ("house", house, 300, 10), ("deep", deep, 3600, 20), ("backups", backups, 3600, 30), ("updates", updates, 1800, 40), ("logs", read_logs, 600, 60), ("save", save, 300, 300), ("notify", notify, 300, 200), ("tidy", tidy, 3600, 120))
+PLAN = (("info", info, 300, 0), ("pulse", pulse, 120, 5), ("house", house, 300, 10), ("deep", deep, 3600, 20), ("backups", backups, 3600, 30), ("updates", updates, 1800, 40), ("logs", read_logs, 600, 60), ("save", save, 300, 300), ("notify", notify, 300, 200), ("publish", publish, 120, 90), ("tidy", tidy, 3600, 120))
 
 
 def spawn(app, name, coro):
@@ -398,6 +438,8 @@ async def clock(app):
                 spawn(app, n, fn(app))
             elif n == "pulse" and seen:   # com a tela aberta, o consumo dos apps atualiza mais rápido
                 due[n] = min(due[n], start + 30)
+            elif n == "backups" and analise.unsettled(app["state"].get("backup")):   # backup em andamento: confere de novo logo
+                due[n] = min(due[n], start + 600)
         await asyncio.sleep(max(0.5, TICK - (time.monotonic() - start)))
 
 
@@ -763,6 +805,7 @@ async def action(app, d, q):
         hid = s.get("hidden") or {}
         hid.pop(id, None) if d.get("on") is False else hid.update({id: time.time()})
         s.put("hidden", hid)
+        spawn(app, "publish", publish(app))
     elif do == "hide_error":
         s.run("UPDATE erro SET hidden=? WHERE sig=?", int(d.get("on") is not False), id)
     elif do == "clear_errors":
@@ -777,6 +820,7 @@ async def action(app, d, q):
 @api("settings")
 async def settings(app, d, q):
     s = app["store"]
+    had = s.settings["entity"]
     ranges = {"cpu_max": (50, 100), "temp_max": (0, 110), "mem_max": (50, 99), "disk_max": (50, 98), "notify_level": (2, 3)}
     for k, v in d.items():
         if k not in DEFAULTS:
@@ -785,7 +829,7 @@ async def settings(app, d, q):
             v = max(ranges[k][0], min(ranges[k][1], int(v)))
         elif k == "lang" and v not in idioma.LANGS or k == "theme" and v not in ("auto", "grafite", "preto", "floresta", "claro") or k == "notify" and not re.fullmatch(r"[a-z0-9_]{1,80}", str(v)):
             raise Fail(L("Pedido inválido.", "Invalid request."))
-        elif k == "online":
+        elif k in ("online", "entity"):
             v = bool(v)
         elif k == "translate" and v not in ("off", "notes", "all"):
             raise Fail(L("Pedido inválido.", "Invalid request."))
@@ -793,6 +837,10 @@ async def settings(app, d, q):
     s.put("settings", s.settings)
     idioma.use(s.settings["lang"])
     app["cache"] = (0, [], [])
+    if s.settings["entity"] and {"entity", "lang", "notify_level"} & set(d):
+        spawn(app, "publish", publish(app))
+    elif had and not s.settings["entity"]:
+        await unpublish(app)
     if {"lang", "translate", "online"} & set(d):
         app["translator"].rest = 0
         spawn(app, "house", house(app))
@@ -902,7 +950,7 @@ def make():
     app = web.Application(middlewares=[guard], client_max_size=200_000)
     app["store"], app["host"], app["watch"], app["updates"] = Store(DATA), Host(str(DATA)), analise.Watch(), Updates(app)
     app["translator"], app["tradutor"] = Translator(app), os.environ.get("AM_TRADUTOR", "https://translate.googleapis.com")
-    app.update(done={}, state={}, live=None, trail=[], minute={"t": 0, "rows": []}, apps={"at": 0, "rows": {}}, counters={}, restarted={}, said={}, down={}, chatty={}, tasks={}, running={}, ups=None, latency=None, viewed=-1e9, tick=None, born=time.time(), cache=(0, [], []),
+    app.update(done={}, entity=None, state={}, live=None, trail=[], minute={"t": 0, "rows": []}, apps={"at": 0, "rows": {}}, counters={}, restarted={}, said={}, down={}, chatty={}, tasks={}, running={}, ups=None, latency=None, viewed=-1e9, tick=None, born=time.time(), cache=(0, [], []),
                self="", growing=[], heat=None, full_in=None, top_day=[], measuring=asyncio.Lock(), pause=float(os.environ.get("AM_PAUSE", 5)), rush=float(os.environ.get("AM_RUSH", 1)), github=os.environ.get("AM_GITHUB", "https://api.github.com"))
     idioma.use(app["store"].settings["lang"])
     app["day"], app["hour"] = app["store"].stats(86400), app["store"].stats(3600)

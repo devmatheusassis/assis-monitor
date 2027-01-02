@@ -278,6 +278,11 @@ SUGGEST = {
 }
 
 
+def unsettled(b):
+    """Backup em andamento na última leitura, ou começado há pouco: ainda não dá para dizer se falhou."""
+    return bool(b) and (b.get("state") not in (None, "idle") or bool(b.get("tried")) and b["tried"] > (b.get("done") or 0) and b["at"] - b["tried"] < 900)
+
+
 def findings(app):
     """Tudo o que merece atenção agora, do mais grave ao mais leve."""
     st, s, now, lim, out = app["state"], app["store"], time.time(), limits(app), []
@@ -387,7 +392,7 @@ def findings(app):
             add("backup_none", 3, "backup", L("Não há nenhum backup", "There is no backup"), L("Se o disco falhar, você perde toda a configuração.", "If the disk fails, you lose your whole setup."), L("Faça um agora e ative o backup automático no Home Assistant.", "Make one now and turn on automatic backups in Home Assistant."), act)
         elif now - last > 8 * 86400:
             add("backup_old", 3 if now - last > 30 * 86400 else 2, "backup", L(f"O último backup foi há {span(now - last)}", f"The last backup was {span(now - last)} ago"), L("O que mudou depois dele se perde em caso de falha.", "Anything changed since then is lost if something fails."), L("Faça um agora e confira o agendamento.", "Make one now and check the schedule."), act)
-        if b["tried"] and b["tried"] > (b["done"] or 0) + 6 * 3600 and now - b["tried"] < 10 * 86400:
+        if not unsettled(b) and b["tried"] and b["tried"] > (b["done"] or 0) + 6 * 3600 and now - b["tried"] < 10 * 86400:
             add("backup_failed", 3, "backup", L("O último backup automático falhou", "The last automatic backup failed"), L("Falta de espaço ou falha no envio para a nuvem são as causas comuns.", "Lack of space or a failed cloud upload are the common causes."), L("Veja o registro do Supervisor e tente de novo.", "Check the Supervisor log and try again."), [*act, GO("logs", "Ver registro", "View log", src="supervisor")])
         if last and not any(x["remote"] for x in good):
             add("backup_local", 2, "backup", L("Os backups ficam só no próprio servidor", "Backups are only on the server itself"), L("Se o disco falhar ou o equipamento for roubado, os backups vão junto.", "If the disk fails or the machine is stolen, the backups go with it."), L("Adicione um segundo destino, como Google Drive, NAS ou Home Assistant Cloud.", "Add a second destination, such as Google Drive, a NAS or Home Assistant Cloud."), [GO("backups", "Abrir Backups", "Open Backups")])

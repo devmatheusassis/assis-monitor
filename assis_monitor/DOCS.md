@@ -38,6 +38,17 @@ The advice compares the published release notes with the errors on your server. 
 ## Alerts and limits
 In **Settings**, choose where to receive alerts and the CPU, temperature, memory and disk limits. A CPU spike only counts after 30 seconds above the limit. What already existed when you installed the app shows on screen, without an alert.
 
+### Problems in an entity
+**Settings → Alerts → Show in an entity** creates `sensor.assis_monitor_problemas`. It is off by default. The state is the number of problems, with the same level as the alerts and without the hidden ones.
+
+| Attribute | Content |
+|---|---|
+| `versao` | App version |
+| `atualizado_em` | Last update, renewed at least every 20 minutes. If older than that, the app is stopped |
+| `problemas` | Up to 20 items with `id`, `nivel` (2 attention, 3 important), `titulo`, `detalhe`, `fazer` (what to do) and `desde` (since) |
+
+Any Home Assistant user can read it. Passwords, network addresses and emails are removed, but app and integration names remain. For 10 minutes after the app starts, only problems it already knew are shown.
+
 ## How it stays light
 - The kernel is read every 10 seconds. App usage, every 2 minutes, one app at a time.
 - With the app open, what is on screen is read again about once a minute. With it closed, it goes back to the slower pace.

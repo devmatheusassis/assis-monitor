@@ -262,6 +262,60 @@ async def main():
             ok(len(E["avisos"]) == 1 and E["avisos"][0][0] == "mobile_app_celular_ana", f"um aviso só {E['avisos']}")
             E["disk"] = 40
 
+            # backup em andamento não é falha; falha de verdade avisa
+            agora, ids = time.time(), lambda: {f["id"] for f in analise.findings(app)}
+            E["backup"] = {"last_attempted_automatic_backup": simular.iso(agora - 500), "last_completed_automatic_backup": simular.iso(agora - 86400), "state": "create_backup"}
+            await mod.backups(app)
+            ok("backup_failed" not in ids() and analise.unsettled(app["state"]["backup"]), "backup em andamento não é falha")
+            app["state"]["backup"]["tried"] -= 7200
+            ok("backup_failed" not in ids(), "nem quando demora")
+            E["backup"]["state"] = "idle"
+            await mod.backups(app)
+            ok("backup_failed" not in ids(), "recém-começado espera a próxima leitura")
+            E["backup"]["last_attempted_automatic_backup"] = simular.iso(agora - 1000)
+            await mod.backups(app)
+            ok("backup_failed" in ids() and not analise.unsettled(app["state"]["backup"]), "falha de verdade aparece")
+
+            # problemas em uma entidade
+            nome = mod.ENTITY
+            await mod.publish(app)
+            ok(nome not in E["entidades"], "entidade vem desligada")
+            await api("settings", entity=True, notify_level=2)
+            await ate(lambda: nome in E["entidades"], "entidade criada")
+            at_ = E["entidades"][nome]["attributes"]
+            itens = {x["id"]: x for x in at_["problemas"]}
+            ok(int(E["entidades"][nome]["state"]) >= len(itens) > 1 and itens["backup_failed"]["nivel"] == 3 and set(itens["backup_failed"]) == {"id", "nivel", "titulo", "detalhe", "fazer", "desde"} and at_["versao"] == mod.VERSION, "formato da entidade")
+            ok("192.168." not in json.dumps(at_) and len(json.dumps(at_, ensure_ascii=False).encode()) < 16000, "entidade sem endereços e dentro do limite")
+            await mod.publish(app)
+            ok(E["entidades"][nome]["attributes"] == at_, "sem mudança, o conteúdo é idêntico")
+            E["entidades"].clear()
+            await mod.publish(app)
+            ok(E["entidades"][nome]["attributes"]["problemas"] == at_["problemas"], "volta depois de o Home Assistant reiniciar")
+            await api("action", do="hide", id="backup_failed")
+            await ate(lambda: "backup_failed" not in json.dumps(E["entidades"][nome]), "oculto sai da entidade")
+            await api("action", do="hide", id="backup_failed", on=False)
+            await ate(lambda: "publish" not in app["tasks"], "publicado")
+            await api("settings", notify_level=3)
+            await ate(lambda: all(x["nivel"] == 3 for x in E["entidades"][nome]["attributes"]["problemas"]), "segue o nível dos avisos")
+            app["store"].put("seen", {})
+            app["born"] += 3600
+            await mod.publish(app)
+            ok(E["entidades"][nome]["state"] == "0" and E["entidades"][nome]["attributes"]["problemas"] == [], "ao iniciar, só o que já conhecia; lista vazia também é publicada")
+            app["born"] -= 3600
+            E["core"] = False
+            try:
+                await mod.publish(app)
+            except mod.Fail:
+                pass
+            E["core"] = True
+            await api("settings", entity=False)
+            ok(nome not in E["entidades"], "desligar remove a entidade")
+            E["backup"] = {}
+            await mod.backups(app)
+            ok("backup_failed" not in ids(), "backup concluído limpa o aviso")
+            p = con.public("ana@x.com em http://casa.local:8123/a, 10.0.0.1, fe80::1ff:fe23:4567:890a, aa:bb:cc:dd:ee:ff, minha.duckdns.org token=abc às 12:30:45 na 2026.12.4, sensor.sala")
+            ok(p.count("***") == 7 and "12:30:45 na 2026.12.4, sensor.sala" in p, "texto público " + p)
+
             # app que reiniciou, travada e pico
             E["zerar"].add("a0d7b954_nodered")
             await mod.apps(app)

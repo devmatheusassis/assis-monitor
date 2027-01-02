@@ -25,7 +25,7 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
       const t = await p.evaluate(() => { const c = document.body.cloneNode(true); c.querySelectorAll('.logv,script,pre,.code,.q,select').forEach(e => e.remove()); return [c.textContent, ...[...c.querySelectorAll('[aria-label],[title],[placeholder]')].flatMap(e => [e.getAttribute('aria-label'), e.title, e.placeholder])].filter(Boolean).join(' | ') });
       ok(!/undefined|NaN|\[object|Infinity|null/.test(t), `valor solto na tela (${onde}): ${t.match(/.{0,40}(undefined|NaN|\[object|Infinity|null).{0,20}/)?.[0]}`);
       if (!EN) {   // e em português não pode sobrar inglês
-        const r = t.replace(/Traduzido: .*?(?=\n|$)|(Studio Code|Device|Heat|Solar|Home|Mosquitto|Node)[\w -]*(Server|Builder|Pump|Card|Assistant|broker|RED)|Language|“[^”]*”/g, '').match(/.{0,30}(?<![\w/.-])(the|with|failed|error|update|and|from|your|not|open|check|is|are|this|when)(?![\w/.-]).{0,30}/i);
+        const r = t.replace(/Traduzido: .*?(?=\n|$)|(Studio Code|Device|Heat|Solar|Home|Mosquitto|Node)[\w -]*(Server|Builder|Pump|Card|Assistant|broker|RED)|Language|painéis|“[^”]*”/g, '').match(/.{0,30}(?<![\w/.-])(the|with|failed|error|update|and|from|your|not|open|check|is|are|this|when)(?![\w/.-]).{0,30}/i);
         return ok(!r, `inglês na tela em português (${onde}): ${r?.[0]}`);
       }
       const m = t.replace(/Matheus Henrique de Assis|Ronda da noite|Antes de mexer no Node-RED|sensor\.[a-z_]+|Impressora|varanda_antiga/g, '').match(/.{0,30}([ãõçáéíóúâêô]|(?<![\w/.-])(de|para|não|com|nenhum|depois|antes|uma?|seu|sua|horas?|dias?|vezes|servidor|backup automático)(?![\w/.-])).{0,30}/i);
@@ -110,6 +110,8 @@ const ok = (c, t) => { if (!c) throw Error('Falhou: ' + t); n++ };
     await ir('settings'); await p.waitForSelector('option[value=mobile_app_celular_ana]', {state: 'attached'}); await confere('ajustes'); await foto('ajustes');
     await p.click('[data-a=log]'); await p.waitForSelector('.sheet .item'); await confere('atividade'); await p.keyboard.press('Escape');
     for (const t of ['claro', 'preto', 'floresta']) { await p.click(`[data-a=theme][data-i=${t}]`); await p.waitForFunction(t => document.documentElement.dataset.theme == t, t); ok(true, 'tema ' + t); if (t == 'claro') { await ir('home'); await foto('claro'); await ir('settings') } }
+    await p.click('[data-a=entity]'); await p.waitForSelector('[data-a=entity][aria-checked=true]'); ok((await post('state')).settings.entity === true, 'liga a entidade');
+    await p.click('[data-a=entity]'); await p.waitForSelector('[data-a=entity][aria-checked=false]'); ok((await post('state')).settings.entity === false, 'desliga a entidade');
     await p.selectOption('[data-k=cpu_max]', '70'); await p.waitForTimeout(300); ok((await post('state')).settings.cpu_max == 70, 'limite guardado');
     await p.selectOption('[data-lang]', EN ? 'pt' : 'en'); await p.waitForSelector(`h1 >> text=${EN ? 'Ajustes' : 'Settings'}`); ok(await p.evaluate(() => document.documentElement.lang) == (EN ? 'pt-BR' : 'en'), 'troca de idioma');
     if (CEL) ok(await p.evaluate(() => [...document.querySelectorAll('#nav button')].filter(b => b.offsetParent).every(b => b.scrollWidth <= b.clientWidth + 1)), 'nomes cabem na navegação');

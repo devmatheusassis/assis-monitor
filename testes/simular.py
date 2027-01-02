@@ -18,7 +18,7 @@ AGORA = time.time()
 GB = 1024 ** 3
 iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
 # estado que os testes mudam
-E = {"cpu": 41.0, "temp": 68.0, "mem": 58.0, "sidebar": False, "check": True, "chamadas": [], "avisos": [], "core": True, "logs_hora": True, "github": 0, "tradutor": "ok", "traduzidos": [], "job": None, "um_por_vez": 0, "max_juntos": 0, "zerar": set()}
+E = {"cpu": 41.0, "temp": 68.0, "mem": 58.0, "sidebar": False, "check": True, "chamadas": [], "avisos": [], "core": True, "logs_hora": True, "github": 0, "tradutor": "ok", "traduzidos": [], "job": None, "um_por_vez": 0, "max_juntos": 0, "zerar": set(), "entidades": {}, "backup": {}}
 APPS = {
     "core_mosquitto": ("Mosquitto broker", "7.1.3", 0.4, 12e6), "a0d7b954_nodered": ("Node-RED", "20.1.0", 2.1, 210e6), "45df7312_zigbee2mqtt": ("Zigbee2MQTT", "2.7.0-1", 1.6, 160e6), "ccab4aaf_frigate": ("Frigate", "0.17.0", 17.5, 890e6),
     "5c53de3b_esphome": ("ESPHome Device Builder", "2026.12.1", 0.3, 240e6), "a0d7b954_vscode": ("Studio Code Server", "7.2.0", 5.4, 420e6), "assis_monitor": ("Assis Monitor", "1.0.0", 0.2, 38e6), "core_whisper": ("Whisper", "3.10.0", 0, 0)}
@@ -68,7 +68,13 @@ def tradutor():
             return web.Response(status=302, headers={"Location": "/sorry"})
         ls = (await q.post())["q"].replace("\r", "").split("\n")
         E["traduzidos"] += ls
-        return web.json_response([[[PT.get(x, f"Traduzido: {x}") + ("\n" if i < len(ls) - 1 else ""), x, None] for i, x in enumerate(ls)], None, "en"])
+        d = json.dumps([[[PT.get(x, f"Traduzido: {x}") + ("\n" if i < len(ls) - 1 else ""), x, None] for i, x in enumerate(ls)], None, "en"]).encode()
+        w = web.StreamResponse(headers={"Content-Type": "application/json"})   # em pedaços, como o tradutor de verdade
+        await w.prepare(q)
+        for p in (d[:20], d[20:]):
+            await w.write(p)
+            await asyncio.sleep(0.05)
+        return w
     return r
 
 
@@ -199,6 +205,15 @@ def supervisor():
     async def servicos(q):
         return web.json_response([{"domain": "notify", "services": {"mobile_app_celular_ana": {}, "notify": {}}}])
 
+    @r.post("/core/api/states/{e}")
+    async def entidade(q):
+        E["entidades"][q.match_info["e"]] = await q.json()
+        return web.json_response({})
+
+    @r.delete("/core/api/states/{e}")
+    async def sem_entidade(q):
+        return web.json_response({"message": "Entity removed."} if E["entidades"].pop(q.match_info["e"], None) else {"message": "Entity not found."}, status=200)
+
     @r.post("/core/api/services/{d}/{s}")
     async def servico(q):
         d, s, b = q.match_info["d"], q.match_info["s"], await q.json()
@@ -232,7 +247,7 @@ def supervisor():
                                                 {"entry_id": "e3", "domain": "lg_thinq", "title": "Lavadora", "state": "setup_error", "reason": "The account is locked", "disabled_by": None, "error_reason_translation_key": "locked", "error_reason_translation_domain": "lg_thinq", "error_reason_translation_placeholders": {"hours": 2}}],
                    "frontend/get_translations": lambda: {"resources": {k: v[c["language"] == "pt-BR"] for k, v in OFICIAL.items() if f".{c['category']}." in k and k.split(".")[1] in c["integration"]}},
                    "recorder/info": lambda: {"backlog": 3, "recording": True, "migration_in_progress": False, "db_in_default_location": True},
-                   "backup/info": lambda: {"agent_errors": {}, "last_attempted_automatic_backup": iso(AGORA - 30000), "last_completed_automatic_backup": iso(AGORA - 29000), "next_automatic_backup": iso(AGORA + 56000), "state": "idle",
+                   "backup/info": lambda: {"agent_errors": {}, "last_attempted_automatic_backup": iso(AGORA - 30000), "last_completed_automatic_backup": iso(AGORA - 29000), "next_automatic_backup": iso(AGORA + 56000), "state": "idle", **E["backup"],
                                            "backups": [{"backup_id": f"b{i}", "name": n, "date": iso(AGORA - d), "agents": a, "addons": [{}] * 8, "folders": ["share"], "homeassistant_included": h, "homeassistant_version": "2026.12.2" if h else None, "database_included": h, "failed_addons": [], "failed_folders": [], "with_automatic_settings": au}
                                                        for i, n, d, a, h, au in BACKUPS(local)]},
                    "backup/config/info": lambda: {"config": {"create_backup": {"agent_ids": ["hassio.local"], "password": "nao-pode-vazar"}}},
